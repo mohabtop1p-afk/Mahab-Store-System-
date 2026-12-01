@@ -4327,5 +4327,183 @@ window.smmAdminInfo=function(o){
 </script>
 <!-- ===================== نهاية إضافة تزويد السوشيال (لوحة التحكم) ===================== -->
 
+
+<!-- ==================== قواعد الشحن التلقائي + إعدادات إضافية (تبويب مستقل بجانب تزويد السوشيال) ==================== -->
+<script id="mz-autotopup-admin">
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id);};
+var esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];});};
+function ok(){return typeof isAdminReady==='function'&&isAdminReady();}
+function dbErr(e){return typeof dbErrorMessage==='function'?dbErrorMessage(e):(e&&e.message)||'خطأ';}
+var GAME_CODES=[['','لعبة أخرى / تحقق عام من ID'],['freefire','Free Fire'],['pubgmobile','PUBG Mobile'],['mobilelegends','Mobile Legends'],['codmobile','Call of Duty Mobile'],['genshinimpact','Genshin Impact'],['roblox','Roblox'],['other','لعبة أخرى']];
+function guessCode(name){var n=String(name||'').toLowerCase();if(/free\s*fire|فري\s*فاير|فرى\s*فاير/.test(n))return 'freefire';if(/pubg|ببجي|بوبجي/.test(n))return 'pubgmobile';if(/mobile\s*legends|موبايل\s*ليجند/.test(n))return 'mobilelegends';if(/call of duty|cod|كول/.test(n))return 'codmobile';if(/genshin|جينشن/.test(n))return 'genshinimpact';if(/roblox|روبلوكس/.test(n))return 'roblox';return '';}
+
+/* ---------- تحليل / بناء أسطر القواعد (يحافظ على الصيغة الحالية بالكامل) ---------- */
+function parseRules(text){
+  return String(text||'').split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean).map(function(line){
+    var parts=line.split('|'),left=parts[0]||'',eq=left.indexOf('=');
+    return {name:(eq>-1?left.slice(0,eq):left).trim(),price:(eq>-1?left.slice(eq+1):'').trim(),service:(parts[1]||'').trim(),params:parts.slice(2).join('|').trim()};
+  });
+}
+function buildRules(rows){
+  var out=[],skipped=0;
+  rows.forEach(function(r){
+    if(!r.name||!r.price){skipped++;return;}
+    if(!r.service){skipped++;return;}
+    out.push(r.name+' = '+r.price+' | '+r.service+(r.params?' | '+r.params:''));
+  });
+  return {text:out.join('\n'),count:out.length,skipped:skipped};
+}
+
+/* ---------- الواجهة ---------- */
+var nav=document.querySelector('.admin-nav'),host=document.querySelector('.admin-container');
+if(!nav||!host)return;
+var btn=document.createElement('button');btn.className='tab-btn';btn.style.color='#10b981';
+btn.setAttribute('onclick',"openTab('tab-autotopup', this); if(window.mzAutoAdminOpen) mzAutoAdminOpen();");
+btn.innerHTML='<i class="fas fa-bolt"></i> الشحن التلقائي';
+var smmBtn=Array.prototype.find.call(nav.querySelectorAll('.tab-btn'),function(b){return /tab-smm/.test(b.getAttribute('onclick')||'');});
+if(smmBtn&&smmBtn.nextSibling)nav.insertBefore(btn,smmBtn.nextSibling);else nav.appendChild(btn);
+
+var tab=document.createElement('div');tab.id='tab-autotopup';tab.className='tab-content';
+tab.innerHTML='<style>#tab-autotopup .at-chip{display:inline-block;padding:3px 10px;border-radius:99px;font-size:.72rem;font-weight:800;background:#e2e8f0;color:#334155}#tab-autotopup .at-chip.g{background:#d1fae5;color:#047857}#tab-autotopup .at-chip.r{background:#fee2e2;color:#b91c1c}#tab-autotopup .at-chip.y{background:#fef3c7;color:#b45309}#tab-autotopup .at-game{background:#fff;border:1px solid #e2e8f0;border-radius:16px;margin-bottom:10px;overflow:hidden}#tab-autotopup .at-gh{display:flex;align-items:center;gap:12px;padding:12px;cursor:pointer}#tab-autotopup .at-gh img{width:44px;height:44px;border-radius:12px;object-fit:cover;background:#f1f5f9;flex:0 0 44px}#tab-autotopup .at-gh b{flex:1;min-width:0}#tab-autotopup .at-ed{display:none;padding:14px;border-top:1px dashed #cbd5e1;background:#f8fafc}#tab-autotopup .at-game.open .at-ed{display:block}#tab-autotopup .at-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px}#tab-autotopup .at-rows{display:flex;flex-direction:column;gap:8px}#tab-autotopup .at-r{display:grid;grid-template-columns:1.4fr 1fr .8fr 1fr auto;gap:6px;align-items:center}#tab-autotopup .at-r input{width:100%;box-sizing:border-box;min-width:0}#tab-autotopup .at-h{font-size:.72rem;color:#64748b;font-weight:800}@media(max-width:640px){#tab-autotopup .at-r{grid-template-columns:1fr 1fr}#tab-autotopup .at-h{display:none}}#tab-autotopup pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0f172a;color:#d1fae5;padding:10px;border-radius:8px;font-size:11px;max-height:260px;overflow:auto}</style>'+
+'<h2>الشحن التلقائي <i class="fas fa-bolt" style="color:#10b981"></i></h2>'+
+'<div class="form-section" style="border-top:4px solid #10b981"><h3><i class="fas fa-plug" style="color:#10b981"></i> حالة النظام</h3>'+
+ '<p style="color:#475569;line-height:1.9;font-size:.9rem">الشحن التلقائي وتزويد السوشيال وسعر الدولار الحيّ <b>يعملون معًا</b> بدون تعارض. أي طلب شحن يمر عبر الـ Worker الخاص بك فقط، ولتقييده بدومينك فقط استخدم ملف <code>worker-domain-guard.js</code> المرفق.</p>'+
+ '<label class="toggle-line" style="margin-bottom:10px"><input type="checkbox" id="atEnabled"><span>تفعيل الشحن التلقائي في الموقع</span></label>'+
+ '<label>رابط Cloudflare Worker:</label><input type="url" id="atWorker" dir="ltr" placeholder="https://....workers.dev">'+
+ '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="action-btn" style="background:#10b981;flex:2" id="atSaveApi"><i class="fas fa-save"></i> حفظ</button><button type="button" class="btn-small" style="background:#0284c7;flex:1" id="atTest"><i class="fas fa-plug"></i> فحص الاتصال والرصيد</button><button type="button" class="btn-small" style="background:#64748b;flex:1" id="atServices"><i class="fas fa-list"></i> تجربة جلب الخدمات</button></div>'+
+ '<div id="atStatus" role="status" style="margin-top:10px;font-size:.88rem;line-height:1.8"></div><details id="atRawBox" style="display:none;margin-top:8px"><summary style="cursor:pointer;color:#64748b;font-size:.82rem">عرض الاستجابة</summary><pre id="atRaw" dir="ltr"></pre></details></div>'+
+'<div class="form-section" style="border-top:4px solid #8b5cf6"><h3><i class="fas fa-gamepad" style="color:#8b5cf6"></i> قواعد الألعاب</h3>'+
+ '<p style="color:#475569;line-height:1.9;font-size:.88rem">اختر اللعبة ← <b>استيراد من باقات ID</b> ينسخ أسماء وأسعار الباقات الموجودة عندك ← اكتب <b>Service ID</b> لكل باقة من لوحة المزوّد ← احفظ. الباقة بدون Service ID لا تُحفظ ولا تظهر للعميل.</p>'+
+ '<input type="text" id="atSearch" placeholder="ابحث عن لعبة..." style="margin-bottom:10px"><div id="atGames"><div class="request-empty">جارٍ تحميل الألعاب…</div></div></div>';
+host.insertBefore(tab,host.firstChild);
+
+var api={};
+db.ref('settings/autoTopupApi').on('value',function(s){api=s.val()||{};if($('atEnabled'))$('atEnabled').checked=api.enabled!==false;if($('atWorker')&&document.activeElement!==$('atWorker'))$('atWorker').value=api.workerUrl||'';});
+function say(m,good){var e=$('atStatus');if(e){e.style.color=good?'#047857':(good===false?'#dc2626':'#0284c7');e.textContent=m;}}
+async function callWorker(payload){
+  var url=String($('atWorker').value||'').trim();if(!/^https:\/\//i.test(url))throw new Error('ضع رابط الـ Worker أولاً.');
+  var tok=await firebase.auth().currentUser.getIdToken(true);
+  var r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},body:JSON.stringify(payload),cache:'no-store'});
+  var raw=await r.text(),d;try{d=JSON.parse(raw);}catch(_){throw new Error('استجابة ليست JSON (HTTP '+r.status+')');}
+  var box=$('atRaw');if(box){box.textContent=JSON.stringify(d,null,2);$('atRawBox').style.display='block';}
+  if(!r.ok)throw new Error(d&&(d.message||d.error)||('HTTP '+r.status));
+  return d;
+}
+$('atSaveApi').onclick=async function(){
+  if(!ok())return alert('يجب تسجيل الدخول أولاً.');
+  var url=String($('atWorker').value||'').trim();if(url&&!/^https:\/\//i.test(url))return alert('الرابط لازم يبدأ بـ https://');
+  try{await db.ref('settings/autoTopupApi').set({enabled:$('atEnabled').checked,workerUrl:url,updatedAt:firebase.database.ServerValue.TIMESTAMP});say('تم الحفظ ✅',true);}catch(e){say('تعذر الحفظ: '+dbErr(e),false);}
+};
+$('atTest').onclick=async function(){
+  if(!ok())return alert('يجب تسجيل الدخول أولاً.');say('جارٍ الفحص…');
+  try{var d=await callWorker({action:'balance'});say(d&&d.status===false?('رد الـ Worker: '+(d.message||d.error||'فشل')):'الاتصال ناجح ✅ — شوف الاستجابة بالأسفل لرصيد الحساب.',!(d&&d.status===false));}catch(e){say('فشل الاتصال: '+e.message,false);}
+};
+$('atServices').onclick=async function(){
+  if(!ok())return alert('يجب تسجيل الدخول أولاً.');say('جارٍ المحاولة…');
+  var acts=['services','getservices','products','list'],last='';
+  for(var i=0;i<acts.length;i++){try{var d=await callWorker({action:acts[i]});if(d&&d.status!==false){say('رد الـ Worker على action: '+acts[i]+' — راجع الاستجابة بالأسفل وانسخ Service ID للباقات.',true);return;}last=(d&&(d.message||d.error))||'';}catch(e){last=e.message;}}
+  say('الـ Worker الحالي لا يدعم جلب الخدمات ('+last+'). اكتب Service ID يدويًا من لوحة المزوّد.',false);
+};
+
+/* ---------- قائمة الألعاب ---------- */
+var openId=null,cache={};
+function gamesArr(){var g=(typeof globalGames!=='undefined'&&globalGames)||{};return Object.keys(g).map(function(k){var x=g[k]||{};x._id=k;return x;}).sort(function(a,b){return (Number(a.order)||99)-(Number(b.order)||99);});}
+function renderGames(){
+  var q=String(($('atSearch')||{}).value||'').trim().toLowerCase(),list=gamesArr().filter(function(g){return !q||String(g.name||'').toLowerCase().indexOf(q)>-1;}),box=$('atGames');
+  if(!list.length){box.innerHTML='<div class="request-empty">لا توجد ألعاب.</div>';return;}
+  box.innerHTML=list.map(function(g){
+    var n=parseRules(g.auto_prices).filter(function(r){return r.service;}).length,on=(g.auto_available===true||g.auto_available==='true')&&n>0;
+    var chip=on?'<span class="at-chip g">مفعّل — '+n+' باقة</span>':(n?'<span class="at-chip y">مخزّن — غير مفعّل</span>':'<span class="at-chip r">بدون قواعد</span>');
+    return '<div class="at-game'+(openId===g._id?' open':'')+'" data-id="'+esc(g._id)+'"><div class="at-gh" data-act="toggle"><img src="'+esc(g.img||'')+'" alt="" referrerpolicy="no-referrer"><b>'+esc(g.name||g._id)+'</b>'+chip+'<i class="fas fa-chevron-down"></i></div><div class="at-ed" data-ed="'+esc(g._id)+'">'+(openId===g._id?editorHtml(g):'')+'</div></div>';
+  }).join('');
+}
+function editorHtml(g){
+  var c=cache[g._id]||(cache[g._id]={rows:parseRules(g.auto_prices)});
+  var code=g.auto_game_code||guessCode(g.name),on=(g.auto_available===true||g.auto_available==='true');
+  var opts=GAME_CODES.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===code?' selected':'')+'>'+o[1]+'</option>';}).join('');
+  return '<label class="toggle-line" style="margin-bottom:12px"><input type="checkbox" data-f="avail"'+(on?' checked':'')+'><span>تفعيل الشحن التلقائي لهذه اللعبة</span></label>'+
+   '<div class="at-grid"><div><label>نوع اللعبة (للتحقق من الحساب)</label><select data-f="code">'+opts+'</select></div>'+
+   '<div><label>اسم حقل اللاعب</label><input type="text" data-f="plabel" value="'+esc(g.auto_player_label||'Player ID')+'"></div>'+
+   '<div><label>اسم حقل المنطقة</label><input type="text" data-f="zlabel" value="'+esc(g.auto_zone_label||'Zone ID')+'"><label class="toggle-line"><input type="checkbox" data-f="zreq"'+(g.auto_zone_required===true?' checked':'')+'><span>إلزام Zone ID</span></label></div>'+
+   '<div><label>عنوان الخيار للعميل</label><input type="text" data-f="title" value="'+esc(g.auto_title||'شحن مباشر فوري من الموقع ⚡')+'"></div></div>'+
+   '<div class="at-r at-h" style="margin-bottom:4px"><span>اسم الباقة</span><span>السعر</span><span>Service ID</span><span>معاملات (اختياري)</span><span></span></div>'+
+   '<div class="at-rows" data-rows>'+c.rows.map(rowHtml).join('')+'</div>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn-small" style="background:#64748b" data-act="addRow"><i class="fas fa-plus"></i> إضافة باقة</button>'+
+   '<button type="button" class="btn-small" style="background:#0284c7" data-act="import"><i class="fas fa-file-import"></i> استيراد من باقات ID</button>'+
+   '<button type="button" class="action-btn" style="background:#10b981;flex:1" data-act="save"><i class="fas fa-save"></i> حفظ القواعد</button></div><div class="at-msg" style="margin-top:8px;font-size:.86rem;line-height:1.8"></div>';
+}
+function rowHtml(r,i){
+  return '<div class="at-r" data-i="'+i+'"><input type="text" data-k="name" value="'+esc(r.name)+'" placeholder="100 جوهرة"><input type="text" data-k="price" value="'+esc(r.price)+'" placeholder="50 ج"><input type="text" data-k="service" value="'+esc(r.service)+'" inputmode="numeric" dir="ltr" placeholder="1101"><input type="text" data-k="params" value="'+esc(r.params)+'" dir="ltr" placeholder="server_id=1&region=ME"><button type="button" class="btn-small" style="background:#dc2626" data-act="delRow"><i class="fas fa-trash"></i></button></div>';
+}
+function syncRows(ed){
+  var rows=[];ed.querySelectorAll('[data-rows] .at-r').forEach(function(el){var o={};el.querySelectorAll('input[data-k]').forEach(function(i){o[i.dataset.k]=i.value.trim();});rows.push(o);});
+  return rows;
+}
+$('atSearch').addEventListener('input',renderGames);
+$('atGames').addEventListener('click',async function(e){
+  var actEl=e.target.closest('[data-act]');if(!actEl)return;
+  var gEl=e.target.closest('.at-game');if(!gEl)return;var id=gEl.dataset.id,g=(globalGames||{})[id];if(!g)return;g._id=id;
+  var ed=gEl.querySelector('.at-ed'),act=actEl.dataset.act;
+  if(act==='toggle'){openId=(openId===id?null:id);renderGames();return;}
+  if(act==='addRow'){cache[id].rows=syncRows(ed);cache[id].rows.push({name:'',price:'',service:'',params:''});ed.querySelector('[data-rows]').innerHTML=cache[id].rows.map(rowHtml).join('');return;}
+  if(act==='delRow'){cache[id].rows=syncRows(ed);cache[id].rows.splice(Number(actEl.closest('.at-r').dataset.i),1);ed.querySelector('[data-rows]').innerHTML=cache[id].rows.map(rowHtml).join('');return;}
+  if(act==='import'){
+    var cur=syncRows(ed),have={};cur.forEach(function(r){have[r.name]=1;});
+    var src=parseRules(String(g.id_prices||'').replace(/\|[^\n]*/g,function(m){return '';})).filter(function(r){return r.name&&r.price;});
+    var added=0;src.forEach(function(r){if(!have[r.name]){cur.push({name:r.name,price:r.price,service:'',params:''});added++;}});
+    cache[id].rows=cur;ed.querySelector('[data-rows]').innerHTML=cur.map(rowHtml).join('');
+    ed.querySelector('.at-msg').style.color='#0284c7';ed.querySelector('.at-msg').textContent=added?('تم استيراد '+added+' باقة. اكتب Service ID لكل واحدة ثم احفظ.'):'لا توجد باقات جديدة للاستيراد.';return;
+  }
+  if(act==='save'){
+    if(!ok())return alert('يجب تسجيل الدخول أولاً.');
+    var rows=syncRows(ed),b=buildRules(rows),msg=ed.querySelector('.at-msg');
+    var f=function(k){return ed.querySelector('[data-f="'+k+'"]');};
+    var avail=f('avail').checked;
+    if(avail&&!b.count){msg.style.color='#dc2626';msg.textContent='لا يمكن التفعيل بدون باقة واحدة على الأقل (اسم + سعر + Service ID).';return;}
+    var upd={auto_available:avail&&b.count>0,auto_prices:b.text,auto_game_code:f('code').value,auto_player_label:f('plabel').value.trim()||'Player ID',auto_zone_label:f('zlabel').value.trim()||'Zone ID',auto_zone_required:f('zreq').checked,auto_title:f('title').value.trim()||'شحن مباشر فوري من الموقع ⚡'};
+    if(g.auto_auto_usd===undefined)upd.auto_auto_usd=true;
+    try{await db.ref('games/'+id).update(upd);delete cache[id];msg.style.color='#047857';msg.textContent='تم الحفظ ✅ — '+b.count+' باقة'+(b.skipped?(' (تم تخطي '+b.skipped+' سطر ناقص)'):'')+'.';}
+    catch(er){msg.style.color='#dc2626';msg.textContent='تعذر الحفظ: '+dbErr(er);}
+    return;
+  }
+});
+var _t=null;db.ref('games').on('value',function(){clearTimeout(_t);_t=setTimeout(function(){if(!document.activeElement||!document.activeElement.closest||!document.activeElement.closest('#tab-autotopup .at-ed'))renderGames();},400);});
+window.mzAutoAdminOpen=function(){renderGames();};
+setTimeout(renderGames,1200);
+
+/* ---------- إعدادات إضافية في تبويب الإعدادات: نصوص صورة الأسعار + رابط وسيط سعر الدولار ---------- */
+var gen=$('tab-general');
+if(gen){
+  var sec=document.createElement('div');sec.className='form-section';sec.style.borderTop='4px solid #8b5cf6';
+  sec.innerHTML='<h3><i class="fas fa-image" style="color:#8b5cf6"></i> نصوص صورة قائمة الأسعار</h3><p style="color:#64748b;font-size:.88rem;line-height:1.8">عدّل الكلام الظاهر في الصورة التي يحفظها العميل. اترك الخانة فارغة لاستخدام النص الافتراضي. التصميم نفسه لا يتغير.</p>'+
+   '<div class="row"><div><label>الاسم الإنجليزي (أعلى الصورة)</label><input type="text" id="piBrand" placeholder="MOHAB STORE"></div><div><label>اسم الموقع بالعربي</label><input type="text" id="piSite" placeholder="موقع مهاب ستور"></div></div>'+
+   '<div class="row"><div><label>السطر التعريفي</label><input type="text" id="piTag" placeholder="أفضل الأسعار  •  شحن سريع وآمن  •  ثقة وأمان"></div><div><label>بداية عنوان القائمة</label><input type="text" id="piTitle" placeholder="قائمة أسعار "></div></div>'+
+   '<div class="row"><div><label>كلمة الخصم</label><input type="text" id="piDisc" placeholder="خصم"></div><div><label>جملة الشكر (أسفل الصورة)</label><input type="text" id="piThanks" placeholder="شكرًا لثقتكم في موقع مهاب ستور"></div><div><label>بداية التاريخ</label><input type="text" id="piDate" placeholder="تاريخ القائمة: "></div></div>'+
+   '<button type="button" class="action-btn" style="background:#8b5cf6" id="piSave"><i class="fas fa-save"></i> حفظ نصوص الصورة</button><div id="piMsg" style="margin-top:8px;font-size:.88rem"></div>';
+  var sec2=document.createElement('div');sec2.className='form-section';sec2.style.borderTop='4px solid #f59e0b';
+  sec2.innerHTML='<h3><i class="fas fa-dollar-sign" style="color:#f59e0b"></i> سعر الدولار التلقائي اليومي</h3><p style="color:#64748b;font-size:.88rem;line-height:1.8">لكي يتحدّث السعر تلقائيًا ضع هنا رابط الـ Worker الوسيط (ملف <code>rate-worker.js</code>). لو تركته فارغًا يبقى الموقع على السعر اليدوي المحفوظ في المحفظة.</p><label>رابط Worker سعر الدولار:</label><input type="url" id="lrUrl" dir="ltr" placeholder="https://usd-rate.xxxxx.workers.dev"><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="action-btn" style="background:#f59e0b;flex:2" id="lrSave"><i class="fas fa-save"></i> حفظ</button><button type="button" class="btn-small" style="background:#0284c7;flex:1" id="lrTest"><i class="fas fa-vial"></i> تجربة</button></div><div id="lrMsg" style="margin-top:8px;font-size:.88rem;line-height:1.8"></div>';
+  var ref=gen.children[2]||null;gen.insertBefore(sec,ref);gen.insertBefore(sec2,ref);
+  var map={brand:'piBrand',siteName:'piSite',tagline:'piTag',titlePrefix:'piTitle',discount:'piDisc',thanks:'piThanks',datePrefix:'piDate'};
+  db.ref('settings/priceImageText').on('value',function(s){var d=s.val()||{};Object.keys(map).forEach(function(k){var e=$(map[k]);if(e&&document.activeElement!==e)e.value=d[k]||'';});});
+  $('piSave').onclick=async function(){
+    if(!ok())return alert('يجب تسجيل الدخول أولاً.');var o={};Object.keys(map).forEach(function(k){o[k]=String($(map[k]).value||'');});o.updatedAt=firebase.database.ServerValue.TIMESTAMP;
+    try{await db.ref('settings/priceImageText').set(o);$('piMsg').style.color='#047857';$('piMsg').textContent='تم الحفظ ✅';}catch(e){$('piMsg').style.color='#dc2626';$('piMsg').textContent='تعذر الحفظ: '+dbErr(e);}
+  };
+  db.ref('settings/liveRateWorker').on('value',function(s){var e=$('lrUrl');if(e&&document.activeElement!==e)e.value=s.val()||'';});
+  $('lrSave').onclick=async function(){
+    if(!ok())return alert('يجب تسجيل الدخول أولاً.');var u=String($('lrUrl').value||'').trim();if(u&&!/^https:\/\//i.test(u))return alert('الرابط لازم يبدأ بـ https://');
+    try{if(u)await db.ref('settings/liveRateWorker').set(u);else await db.ref('settings/liveRateWorker').remove();$('lrMsg').style.color='#047857';$('lrMsg').textContent='تم الحفظ ✅';}catch(e){$('lrMsg').style.color='#dc2626';$('lrMsg').textContent='تعذر الحفظ: '+dbErr(e);}
+  };
+  $('lrTest').onclick=async function(){
+    var u=String($('lrUrl').value||'').trim();if(!/^https:\/\//i.test(u)){$('lrMsg').style.color='#dc2626';$('lrMsg').textContent='اكتب الرابط أولاً.';return;}
+    $('lrMsg').style.color='#0284c7';$('lrMsg').textContent='جارٍ التجربة…';
+    try{var r=await fetch(u,{cache:'no-store'});var j=await r.json();if(Number(j.rate)>0){$('lrMsg').style.color='#047857';$('lrMsg').textContent='يعمل ✅ — السعر الحالي: '+j.rate+' جنيه';}else throw new Error(j.error||'لا توجد بيانات');}
+    catch(e){$('lrMsg').style.color='#dc2626';$('lrMsg').textContent='فشل: '+(e.message||e)+' (تأكد من ALLOWED_ORIGINS ومن نشر الـ Worker).';}
+  };
+}
+})();
+</script>
 </body>
 </html>
