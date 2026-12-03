@@ -4456,13 +4456,13 @@ function serverRowHtml(s,i){
 }
 function serversHtml(g,c){
   var on=(g.auto_servers_on===true||g.auto_servers_on==='true'),code=g.auto_game_code||guessCode(g.name);
-  var defs=c.servers.map(function(s){return '<option value="'+esc(s.slug)+'"'+(s.slug===(g.auto_server_default||'')?' selected':'')+'>'+esc(s.name||s.slug)+'</option>';}).join('');
+  var defs='<option value="__main"'+((g.auto_server_default||'')==='__main'||!(g.auto_server_default||'')?' selected':'')+'>'+esc(g.auto_main_name||g.auto_main_region||'الأساسي')+' (الباقات الأساسية)</option>'+c.servers.map(function(s){return '<option value="'+esc(s.slug)+'"'+(s.slug===(g.auto_server_default||'')?' selected':'')+'>'+esc(s.name||s.slug)+'</option>';}).join('');
   return '<div style="margin-top:16px;padding:12px;border:1px dashed #0284c7;border-radius:14px"><b style="color:#0284c7"><i class="fas fa-cloud-arrow-down"></i> باقات المزود (RechargeGames)</b>'+
    '<div class="at-grid" style="margin-top:8px"><div><label>رمز اللعبة عند المزود (slug)</label><input type="text" dir="ltr" data-f="pslug" value="'+esc(c.pslug||PROV_SLUG[code]||'')+'" placeholder="free-fire"></div></div>'+
    '<button type="button" class="btn-small" style="background:#0284c7;margin-top:8px" data-act="fetchProv"><i class="fas fa-download"></i> جلب باقات المزود</button><div data-prov style="margin-top:8px;font-size:.86rem;line-height:1.9"></div></div>'+
    '<div style="margin-top:14px;padding:12px;border:1px dashed #a78bfa;border-radius:14px"><label class="toggle-line"><input type="checkbox" data-f="srvOn"'+(on?' checked':'')+'><span>تفعيل اختيار السيرفر في الموقع (اختياري)</span></label>'+
    '<p style="color:#64748b;font-size:.84rem;line-height:1.8;margin:6px 0">لو مفعّلة: العميل يختار السيرفر وتظهر له أسعاره، ولو الـ ID على سيرفر تاني يطلع له إشعار ويحوّله بعد تأكيده. لو ملغاة: بتظهر الباقات الأساسية فوق فقط.</p>'+
-   '<label>السيرفر الافتراضي</label><select data-f="srvDef">'+(defs||'<option value="">— أضف سيرفر أولاً —</option>')+'</select>'+
+   '<label>السيرفر الافتراضي (اللي يظهر للعميل أول ما يدخل)</label><select data-f="srvDef">'+defs+'</select>'+'<div class="at-grid" style="margin-top:8px"><div><label>اسم السيرفر الأساسي في القائمة</label><input type="text" data-f="mainName" value="'+esc(g.auto_main_name||'')+'" placeholder="مينا"></div><div><label class="toggle-line" style="margin-top:26px"><input type="checkbox" data-f="mainHide"'+(g.auto_main_hidden===true?' checked':'')+'><span>إخفاء الباقات الأساسية من قائمة السيرفرات</span></label></div></div>'+
    '<div data-servers>'+c.servers.map(serverRowHtml).join('')+'</div>'+
    '<button type="button" class="btn-small" style="background:#64748b;margin-top:10px" data-act="addServer"><i class="fas fa-plus"></i> إضافة سيرفر</button></div>';
 }
@@ -4567,8 +4567,8 @@ $('atGames').addEventListener('click',async function(e){
     if(srvOn&&!srvList.length){msg.style.color='#dc2626';msg.textContent='فعّلت السيرفرات لكن مفيش سيرفر واحد فيه باقة كاملة (اسم + سعر + Product Key).';return;}
     if(avail&&!b.count&&!(srvOn&&srvList.length)){msg.style.color='#dc2626';msg.textContent='لا يمكن التفعيل بدون باقة واحدة على الأقل (اسم + سعر + Product Key).';return;}
     var srvObj={};srvList.forEach(function(s){srvObj[s.slug]={name:s.name||s.slug,prices:buildRules(parseRules(s.prices)).text,prices_usd:String(s.prices_usd||'')};});
-    var defSel=f('srvDef')?slugOk(f('srvDef').value):'';if(!srvObj[defSel])defSel=Object.keys(srvObj)[0]||'';
-    var upd={auto_available:avail&&(b.count>0||(srvOn&&srvList.length>0)),auto_servers_on:srvOn&&srvList.length>0,auto_server_default:defSel,auto_servers:srvList.length?srvObj:null,auto_prices:b.text,auto_prices_usd:usdLinesOf(rows),auto_main_region:(f('mainRegion')?f('mainRegion').value.trim():''),auto_region_mode:(f('regMode')?f('regMode').value:''),auto_game_code:f('code').value,auto_player_label:f('plabel').value.trim()||'Player ID',auto_zone_label:f('zlabel').value.trim()||'Zone ID',auto_zone_required:f('zreq').checked,auto_title:f('title').value.trim()||'شحن مباشر فوري من الموقع ⚡'};
+    var defSel=f('srvDef')?slugOk(f('srvDef').value):'';if(defSel!=='__main'&&!srvObj[defSel])defSel=Object.keys(srvObj)[0]||'';
+    var upd={auto_available:avail&&(b.count>0||(srvOn&&srvList.length>0)),auto_servers_on:srvOn&&srvList.length>0,auto_server_default:defSel,auto_servers:srvList.length?srvObj:null,auto_prices:b.text,auto_prices_usd:usdLinesOf(rows),auto_main_region:(f('mainRegion')?f('mainRegion').value.trim():''),auto_main_name:(f('mainName')?f('mainName').value.trim():''),auto_main_hidden:(f('mainHide')?f('mainHide').checked:false),auto_region_mode:(f('regMode')?f('regMode').value:''),auto_game_code:f('code').value,auto_player_label:f('plabel').value.trim()||'Player ID',auto_zone_label:f('zlabel').value.trim()||'Zone ID',auto_zone_required:f('zreq').checked,auto_title:f('title').value.trim()||'شحن مباشر فوري من الموقع ⚡'};
     if(g.auto_auto_usd===undefined)upd.auto_auto_usd=true;
     /* لو غيّرت اسم باقة: ننقل أيقونتها وملاحظتها للاسم الجديد */
     try{
