@@ -4391,6 +4391,7 @@ tab.innerHTML='<style>#tab-autotopup .at-chip{display:inline-block;padding:3px 1
  '<label class="toggle-line" style="margin-bottom:10px"><input type="checkbox" id="atEnabled"><span>تفعيل الشحن التلقائي في الموقع</span></label>'+
  '<label>رابط Cloudflare Worker:</label><input type="url" id="atWorker" dir="ltr" placeholder="https://....workers.dev">'+
  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="action-btn" style="background:#10b981;flex:2" id="atSaveApi"><i class="fas fa-save"></i> حفظ</button><button type="button" class="btn-small" style="background:#0284c7;flex:1" id="atTest"><i class="fas fa-plug"></i> فحص الاتصال والرصيد</button><button type="button" class="btn-small" style="background:#64748b;flex:1" id="atServices"><i class="fas fa-list"></i> تجربة جلب الخدمات</button></div>'+
+ '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><input type="text" id="atDbgSlug" dir="ltr" placeholder="slug مثال freefire_eu" style="flex:1;min-width:130px"><input type="text" id="atDbgId" dir="ltr" placeholder="Player ID" style="flex:1;min-width:130px"><button type="button" class="btn-small" style="background:#7c3aed" id="atDbg"><i class="fas fa-user-check"></i> تجربة فحص ID</button></div>'+
  '<div id="atStatus" role="status" style="margin-top:10px;font-size:.88rem;line-height:1.8"></div><details id="atRawBox" style="display:none;margin-top:8px"><summary style="cursor:pointer;color:#64748b;font-size:.82rem">عرض الاستجابة</summary><pre id="atRaw" dir="ltr"></pre></details></div>'+
 '<div class="form-section" style="border-top:4px solid #8b5cf6"><h3><i class="fas fa-gamepad" style="color:#8b5cf6"></i> قواعد الألعاب</h3>'+
  '<p style="color:#475569;line-height:1.9;font-size:.88rem">اختر اللعبة ← <b>استيراد من باقات ID</b> ينسخ أسماء وأسعار الباقات الموجودة عندك ← اضغط <b>جلب باقات المزود</b> لاستيراد الباقات مع <b>Product Key</b> ← اكتب سعرك لكل باقة ← احفظ. الباقة بدون سعر أو Product Key لا تُحفظ ولا تظهر للعميل.</p>'+
@@ -4425,6 +4426,14 @@ $('atServices').onclick=async function(){
   say('تعذّر جلب قائمة الألعاب ('+last+').',false);
 };
 
+$('atDbg').onclick=async function(){
+  if(!ok())return alert('يجب تسجيل الدخول أولاً.');
+  var sl=String($('atDbgSlug').value||'').trim(),pid=String($('atDbgId').value||'').trim();if(!sl||!pid)return say('اكتب slug اللعبة والـ ID أولاً.',false);
+  say('جارٍ فحص الـ ID عند المزود…');
+  try{var d=await callWorker({action:'check_debug',game:sl,player_id:pid});if(d&&d.status===false){say('رد الـ Worker: '+(d.message||'فشل'),false);return;}
+    say(d.nickname_found?('✅ الاسم المُلتقط: '+d.nickname_found+(d.region_found?' — المنطقة: '+d.region_found:'')):'⚠️ المزود ردّ لكن بدون اسم واضح — راجع الاستجابة بالأسفل (raw).',!!d.nickname_found);}
+  catch(e){say('فشل: '+e.message,false);}
+};
 /* ---------- قائمة الألعاب ---------- */
 var openId=null,cache={};
 function gamesArr(){var g=(typeof globalGames!=='undefined'&&globalGames)||{};return Object.keys(g).map(function(k){var x=g[k]||{};x._id=k;return x;}).sort(function(a,b){return (Number(a.order)||99)-(Number(b.order)||99);});}
@@ -4458,13 +4467,13 @@ function serversHtml(g,c){
   var on=(g.auto_servers_on===true||g.auto_servers_on==='true'),code=g.auto_game_code||guessCode(g.name);
   var defs='<option value="__main"'+((g.auto_server_default||'')==='__main'||!(g.auto_server_default||'')?' selected':'')+'>'+esc(g.auto_main_name||g.auto_main_region||'السيرفر الرئيسي')+' — الباقات الأساسية</option>'+c.servers.map(function(s){return '<option value="'+esc(s.slug)+'"'+(s.slug===(g.auto_server_default||'')?' selected':'')+'>'+esc(s.name||s.slug)+'</option>';}).join('');
   return '<div style="margin-top:16px;padding:12px;border:1px dashed #0284c7;border-radius:14px"><b style="color:#0284c7"><i class="fas fa-cloud-arrow-down"></i> باقات المزود (G2Bulk)</b>'+
-   '<div class="at-grid" style="margin-top:8px"><div><label>رمز اللعبة عند المزود (slug)</label><input type="text" dir="ltr" data-f="pslug" value="'+esc(c.pslug||g.auto_pslug||PROV_SLUG[code]||'')+'" placeholder="freefire (أو اتركه والنظام يكتشفه)"></div><div><label>نسبة ربحك % فوق تكلفة المزود</label><input type="number" data-f="margin" value="'+esc(g.auto_margin!=null?g.auto_margin:10)+'" min="0" step="1"></div></div>'+
+   '<div class="at-grid" style="margin-top:8px"><div><label>رمز اللعبة عند المزود (slug)</label><input type="text" dir="ltr" data-f="pslug" value="'+esc(c.pslug||g.auto_pslug||PROV_SLUG[code]||'')+'" placeholder="freefire (أو اتركه والنظام يكتشفه)"></div><div style="grid-column:1/-1"><label class="toggle-line"><input type="checkbox" data-f="replace" checked><span>استبدال الباقات والأسعار القديمة (مزود قديم) بأسعار ومفاتيح المزود الجديد</span></label></div><div><label>نسبة ربحك % فوق تكلفة المزود</label><input type="number" data-f="margin" value="'+esc(g.auto_margin!=null?g.auto_margin:10)+'" min="0" step="1"></div></div>'+
    '<button type="button" class="btn-small" style="background:#0284c7;margin-top:8px" data-act="fetchProv"><i class="fas fa-download"></i> جلب باقات المزود (تعرّف تلقائي)</button> <button type="button" class="btn-small" style="background:#f59e0b;margin-top:8px" data-act="provAll"><i class="fas fa-wand-magic-sparkles"></i> جلب وإضافة كل السيرفرات بأسعارها</button><div data-prov style="margin-top:8px;font-size:.86rem;line-height:1.9"></div></div>'+
    '<div style="margin-top:14px;padding:12px;border:1px dashed #a78bfa;border-radius:14px"><label class="toggle-line"><input type="checkbox" data-f="srvOn"'+(on?' checked':'')+'><span>تفعيل اختيار السيرفر في الموقع (اختياري)</span></label>'+
    '<p style="color:#64748b;font-size:.84rem;line-height:1.8;margin:6px 0">لو مفعّلة: العميل يختار السيرفر وتظهر له أسعاره، ولو الـ ID على سيرفر تاني يطلع له إشعار ويحوّله بعد تأكيده. لو ملغاة: بتظهر الباقات الأساسية فوق فقط.</p>'+
    '<label>السيرفر الافتراضي (اللي يظهر للعميل أول ما يدخل)</label><select data-f="srvDef">'+defs+'</select>'+'<div class="at-grid" style="margin-top:8px"><div><label>اسم السيرفر الأساسي في القائمة</label><input type="text" data-f="mainName" value="'+esc(g.auto_main_name||'')+'" placeholder="سيرفر مينا (لو فاضي يتحدد تلقائياً من المنطقة)"></div><div><label class="toggle-line" style="margin-top:26px"><input type="checkbox" data-f="mainHide"'+(g.auto_main_hidden===true?' checked':'')+'><span>إخفاء الباقات الأساسية من قائمة السيرفرات</span></label></div></div>'+
    '<div data-servers>'+c.servers.map(serverRowHtml).join('')+'</div>'+
-   '<button type="button" class="btn-small" style="background:#64748b;margin-top:10px" data-act="addServer"><i class="fas fa-plus"></i> إضافة سيرفر</button></div>';
+   '<button type="button" class="btn-small" style="background:#64748b;margin-top:10px" data-act="addServer"><i class="fas fa-plus"></i> إضافة سيرفر</button> <button type=\"button\" class=\"btn-small\" style=\"background:#0d9488;margin-top:10px\" data-act=\"arNames\"><i class=\"fas fa-language\"></i> أسماء السيرفرات بالعربي</button></div>';
 }
 function syncServers(ed){
   var out=[],mgS=marginOf(ed),used={};ed.querySelectorAll('[data-servers] .at-srv').forEach(function(el,idx){
@@ -4530,6 +4539,8 @@ async function getGameList(g){
   var seen={};list=list.filter(function(x){var k=x.slug.toLowerCase();if(seen[k])return false;seen[k]=1;return true;});
   if(c){c.slugObjs=list;c.slugList=list.map(function(x){return x.slug;});}return list;
 }
+var AR_REG={europe:'أوروبا',indonesia:'إندونيسيا',taiwan:'تايوان',bangladesh:'بنغلاديش',brazil:'البرازيل',latam:'أمريكا اللاتينية',sgmy:'سنغافورة وماليزيا',vietnam:'فيتنام',global:'عالمي (Global)',sg:'سنغافورة',middleeast:'الشرق الأوسط (مينا)',mena:'الشرق الأوسط (مينا)',cis:'رابطة الدول المستقلة',thailand:'تايلاند',india:'الهند',pakistan:'باكستان',philippines:'الفلبين',turkey:'تركيا',russia:'روسيا',malaysia:'ماليزيا',singapore:'سنغافورة',northamerica:'أمريكا الشمالية',southamerica:'أمريكا الجنوبية',saudiarabia:'السعودية',korea:'كوريا',japan:'اليابان',myanmar:'ميانمار',cambodia:'كمبوديا',egypt:'مصر',us:'أمريكا'};
+function arName(n){var k=String(n||'').toLowerCase().replace(/[^a-z]/g,'');return AR_REG[k]||'';}
 function regionName(nm,slug,fam){
   var n=String(nm||'').trim();if(n){var t=n.replace(new RegExp('^\\s*'+fam.split('').join('[\\s_-]*')+'[\\s_-]*','i'),'').trim();if(t&&t.toLowerCase()!==n.toLowerCase())return t;if(t)return n;}
   return String(slug).replace(/^[a-z]+[_-]/i,'').toUpperCase()||slug;
@@ -4555,7 +4566,7 @@ async function resolveProv(typed,g,ed,box){
     rr.forEach(function(r){r.products.forEach(function(p){if(!seen[p.product_key]){seen[p.product_key]=1;prods.push(p);}});});
     if(!prods.length)return;
     var nm=cands[sl]||(rr.length===1&&rr[0].name&&norm(rr[0].name)!=='global'?rr[0].name:'');
-    regs.push({slug:sl,name:regionName(nm,sl,prefix),products:prods});});
+    var en=regionName(nm,sl,prefix);regs.push({slug:sl,name:arName(en)||arName(sl.replace(/^[a-z]+[_-]/i,''))||en,products:prods});});
   if(!regs.length)return first;
   return {slug:first.slug,regs:regs};
 }
@@ -4586,19 +4597,46 @@ function problems(ed){
   });
   return out;
 }
-function putServer(id,reg,mg){
+
+function numKey(n){var m=String(n||'').replace(/[٠-٩]/g,function(d){return '٠١٢٣٤٥٦٧٨٩'.indexOf(d);}).match(/\d[\d,]*/);return m?m[0].replace(/,/g,''):'';}
+function replaceOf(ed){var e=ed.querySelector('[data-f="replace"]');return !e||e.checked;}
+/* دمج باقات المزود الجديد مع الصفوف الحالية: في وضع الاستبدال يتحدّث المفتاح والسعر $ والسعر بالجنيه، ويُحذف ما يخص المزود القديم */
+function mergeRows(old,prods,mg,rp){
+  var out=[],used=[],byName={},nc={},pc={};
+  old.forEach(function(r){if(r.name)byName[r.name]=r;var k=numKey(r.name);if(k)nc[k]=(nc[k]||0)+1;});
+  prods.forEach(function(p){var k=numKey(p.name);if(k)pc[k]=(pc[k]||0)+1;});
+  prods.forEach(function(p){
+    var r=byName[p.name];
+    if(!r){var k=numKey(p.name);if(k&&nc[k]===1&&pc[k]===1)r=old.filter(function(x){return numKey(x.name)===k;})[0];}
+    if(r&&used.indexOf(r)>-1)r=null;if(r)used.push(r);
+    var np=priceOf(p,mg),keepP=r&&/(^|&)open=/.test(r.params||'')?r.params:'';
+    if(r&&!rp){out.push({name:r.name,price:r.price||np,usd:r.usd||String(p.price),service:r.service||p.product_key,params:r.params||'',orig:r.orig||''});}
+    else out.push({name:(r&&r.name)||p.name,price:np,usd:String(p.price),service:p.product_key,params:keepP,orig:(r&&r.orig)||''});
+  });
+  old.forEach(function(r){if(used.indexOf(r)>-1)return;if(!(r.name||r.service))return;
+    if(rp&&/^(topup|giftcard)\//.test(r.service||''))return; /* باقة من المزود القديم — تُحذف */
+    out.push(r);});
+  return out;
+}
+function putServer(id,reg,mg,rp){
   var s=cache[id].servers.filter(function(x){return x.slug===slugOk(reg.slug);})[0];
   if(!s){s={slug:slugOk(reg.slug),name:reg.name||reg.slug,prices:'',prices_usd:''};cache[id].servers.push(s);}
-  var rows=withUsd(parseRules(s.prices),s.prices_usd),by={};rows.forEach(function(r){by[r.name]=r;});var n=0;
-  reg.products.forEach(function(p){var r=by[p.name];if(r){if(!r.service)r.service=p.product_key;if(!r.usd)r.usd=String(p.price);if(!r.price)r.price=priceOf(p,mg);}else{rows.push({name:p.name,price:priceOf(p,mg),usd:String(p.price),service:p.product_key,params:''});n++;}});
+  var before=withUsd(parseRules(s.prices),s.prices_usd).length;
+  var rows=mergeRows(withUsd(parseRules(s.prices),s.prices_usd),reg.products,mg,rp);
   s.prices=rowsToText(rows);s.prices_usd=usdLinesOf(rows);
-  return 'سيرفر «'+s.name+'»: '+rows.length+' باقة ('+n+' جديدة) بالأسعار تلقائياً (تكلفة المزود + ربح '+mg+'%). عدّل أي سعر ثم احفظ.';
+  return 'سيرفر «'+s.name+'»: '+rows.length+' باقة بأسعار المزود الجديد (تكلفة + ربح '+mg+'%)'+(rp?' — تم استبدال القديم':'')+'. عدّل أي سعر ثم احفظ.';
 }
 function addAllRegions(id,ed,g){
   cache[id].rows=syncRows(ed);cache[id].servers=syncServers(ed);cache[id].pslug=(ed.querySelector('[data-f="pslug"]')||{}).value;
-  var mg=marginOf(ed),regs=cache[id].prov||[];regs.forEach(function(r){putServer(id,r,mg);});
+  var mg=marginOf(ed),rp=replaceOf(ed),regs=cache[id].prov||[];regs.forEach(function(r){putServer(id,r,mg,rp);});
+  var firstSlug=regs.length?slugOk(regs[0].slug):'';
   g._keepOpen=1;renderGames();
-  setTimeout(function(){var m=document.querySelector('.at-game.open .at-msg'),on=document.querySelector('.at-game.open [data-f="srvOn"]');if(on)on.checked=true;if(m){m.style.color='#047857';m.textContent='✅ تمت إضافة '+regs.length+' سيرفر بكل باقاتهم وأسعارهم، وتم تفعيل اختيار السيرفر. راجع الأسعار ثم اضغط «حفظ القواعد».';}},60);
+  setTimeout(function(){var op=document.querySelector('.at-game.open'),m=op&&op.querySelector('.at-msg'),on=op&&op.querySelector('[data-f="srvOn"]'),hide=op&&op.querySelector('[data-f="mainHide"]'),def=op&&op.querySelector('[data-f="srvDef"]');
+    if(on)on.checked=true;
+    if(rp){if(hide)hide.checked=true;if(def&&firstSlug){def.value=firstSlug;}}
+    if(m){m.style.color='#047857';m.textContent='✅ تمت إضافة '+regs.length+' سيرفر بأسعارهم الجديدة'+(rp?'، وتم إخفاء الباقات الأساسية القديمة وجعل أول سيرفر هو الافتراضي':'')+'. راجع ثم اضغط «حفظ القواعد» — بدون الحفظ الموقع لن يتغير.';}
+    refreshStatus(op&&op.querySelector('.at-ed'));
+  },80);
 }
 function editorHtml(g){
   var c=cache[g._id]||(cache[g._id]={rows:withUsd(parseRules(g.auto_prices),g.auto_prices_usd),servers:srvArr(g)});if(!c.servers)c.servers=srvArr(g);
@@ -4636,6 +4674,7 @@ $('atGames').addEventListener('click',async function(e){
   if(act==='delSrow'){var rw=actEl.closest('.at-r');if(rw)rw.remove();return;}
   if(act==='delRow'){cache[id].rows=syncRows(ed);cache[id].rows.splice(Number(actEl.closest('.at-r').dataset.i),1);ed.querySelector('[data-rows]').innerHTML=cache[id].rows.map(rowHtml).join('');return;}
 
+  if(act==='arNames'){var cn=0;ed.querySelectorAll('[data-servers] [data-sk="name"]').forEach(function(i){var a=arName(i.value);if(a&&a!==i.value){i.value=a;cn++;}});refreshStatus(ed);var mm=ed.querySelector('.at-msg');if(mm){mm.style.color='#0284c7';mm.textContent=cn?('تمت ترجمة '+cn+' اسم — تقدر تعدّل أي اسم بإيدك ثم اضغط «حفظ القواعد».'):'لا توجد أسماء إنجليزية معروفة للترجمة. عدّل أي اسم يدوياً في خانة «اسم السيرفر للعميل».';}return;}
   if(act==='addServer'){cache[id].rows=syncRows(ed);cache[id].servers=syncServers(ed);cache[id].pslug=(ed.querySelector('[data-f="pslug"]')||{}).value;cache[id].servers.push({slug:'',name:'',prices:''});g._keepOpen=1;renderGames();return;}
   if(act==='delServer'){cache[id].rows=syncRows(ed);cache[id].servers=syncServers(ed);cache[id].pslug=(ed.querySelector('[data-f="pslug"]')||{}).value;cache[id].servers.splice(Number(actEl.closest('.at-srv').dataset.si),1);renderGames();return;}
   if(act==='fetchProv'||act==='provAll'){
@@ -4658,13 +4697,11 @@ $('atGames').addEventListener('click',async function(e){
     cache[id].rows=syncRows(ed);cache[id].servers=syncServers(ed);cache[id].pslug=(ed.querySelector('[data-f="pslug"]')||{}).value;
     var mg=marginOf(ed),msg2='';
     if(act==='provMain'){
-      var haveN={};cache[id].rows.forEach(function(r){haveN[r.name]=r;});var n=0,upd2=0;
-      reg.products.forEach(function(p){var pr=priceOf(p,mg);
-        if(haveN[p.name]){var r0=haveN[p.name];if(!r0.service){r0.service=p.product_key;upd2++;}if(!r0.usd)r0.usd=String(p.price);if(!r0.price)r0.price=pr;}
-        else{cache[id].rows.push({name:p.name,price:pr,usd:String(p.price),service:p.product_key,params:''});n++;}});
-      msg2='تمت إضافة '+n+' باقة وربط '+upd2+' باقة موجودة بالأسعار تلقائياً (تكلفة المزود + ربح '+mg+'%) — عدّل أي سعر ثم اضغط حفظ القواعد.';
+      var rp0=replaceOf(ed),before0=cache[id].rows.filter(function(r){return r.name||r.service;}).length;
+      cache[id].rows=mergeRows(cache[id].rows,reg.products,mg,rp0);
+      msg2='الباقات الأساسية الآن '+cache[id].rows.length+' باقة بأسعار ومفاتيح المزود الجديد (تكلفة + ربح '+mg+'%)'+(rp0?' — تم استبدال القديم (كان '+before0+')':'')+'. راجع ثم اضغط «حفظ القواعد».';
     }else{
-      msg2=putServer(id,reg,mg);
+      msg2=putServer(id,reg,mg,replaceOf(ed));
     }
     renderGames();
     setTimeout(function(){var m=document.querySelector('.at-game.open .at-msg');if(m){m.style.color='#0284c7';m.textContent=msg2;}},50);
