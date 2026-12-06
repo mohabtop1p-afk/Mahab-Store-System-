@@ -4501,7 +4501,7 @@ async function tryProducts(slug){
     var cats=(d&&d.categories)||[],exact=cats.some(function(x){return String(x.slug||'').toLowerCase()===slug;});
     return (regs.length&&(exact||cats.length===1))?regs:null;}catch(e){return null;}
 }
-async function resolveProv(typed,g,ed,box){
+async function resolveOne(typed,g,ed,box){
   var code=(ed.querySelector('[data-f="code"]')||{}).value||g.auto_game_code||guessCode(g.name);
   var cand=[];var add=function(x){x=String(x||'').trim().toLowerCase();if(x&&cand.indexOf(x)<0)cand.push(x);};
   add(typed);add(g.auto_pslug);add(PROV_SLUG[code]);(SLUG_ALIAS[code]||[]).forEach(add);
@@ -4513,11 +4513,48 @@ async function resolveProv(typed,g,ed,box){
   var acts=['services','getservices','products','list'],list=[];
   for(var j=0;j<acts.length&&!list.length;j++){try{var d=await callWorker(acts[j]==='products'?{action:'products'}:{action:acts[j]});if(d&&d.status!==false)collectSlugs(d,list,0);}catch(e){}}
   var seen={};list=list.filter(function(x){var k=x.slug.toLowerCase();if(seen[k])return false;seen[k]=1;return true;});
-  cache[g._id].slugList=list.map(function(x){return x.slug;});
+  cache[g._id].slugList=list.map(function(x){return x.slug;});cache[g._id].slugObjs=list;
   var keys=[norm(typed),norm(PROV_SLUG[code]),norm(g.name)].concat((SLUG_ALIAS[code]||[]).map(norm)).filter(Boolean);
   var scored=list.map(function(x){var a=norm(x.slug),b=norm(x.name),sc=0;keys.forEach(function(k){if(a===k||b===k)sc=Math.max(sc,100);else if(a.indexOf(k)>-1||k.indexOf(a)>-1&&a.length>=3||b.indexOf(k)>-1)sc=Math.max(sc,60);});return {x:x,sc:sc};}).filter(function(o){return o.sc>0;}).sort(function(a,b){return b.sc-a.sc;});
   for(var m=0;m<scored.length&&m<5;m++){var rr=await tryProducts(scored[m].x.slug);if(rr)return {slug:scored[m].x.slug,regs:rr};}
   return null;
+}
+
+async function getGameList(g){
+  var c=cache[g._id];if(c&&c.slugObjs&&c.slugObjs.length)return c.slugObjs;
+  var acts=['services','getservices','products','list'],list=[];
+  for(var j=0;j<acts.length&&!list.length;j++){try{var d=await callWorker({action:acts[j]});if(d&&d.status!==false)collectSlugs(d,list,0);}catch(e){}}
+  var seen={};list=list.filter(function(x){var k=x.slug.toLowerCase();if(seen[k])return false;seen[k]=1;return true;});
+  if(c){c.slugObjs=list;c.slugList=list.map(function(x){return x.slug;});}return list;
+}
+function regionName(nm,slug,fam){
+  var n=String(nm||'').trim();if(n){var t=n.replace(new RegExp('^\\s*'+fam.split('').join('[\\s_-]*')+'[\\s_-]*','i'),'').trim();if(t&&t.toLowerCase()!==n.toLowerCase())return t;if(t)return n;}
+  return String(slug).replace(/^[a-z]+[_-]/i,'').toUpperCase()||slug;
+}
+/* المزود يعتبر كل منطقة لعبة مستقلة (freefire_eu, freefire_id…): نجمع كل ألعاب نفس العائلة كسيرفرات */
+async function resolveProv(typed,g,ed,box){
+  var first=await resolveOne(typed,g,ed,box);if(!first)return null;
+  var code=(ed.querySelector('[data-f="code"]')||{}).value||g.auto_game_code||guessCode(g.name);
+  var fam=norm(String(first.slug).split(/[_-]/)[0]);
+  var keys=[fam,norm(PROV_SLUG[code])].concat((SLUG_ALIAS[code]||[]).map(norm)).filter(function(k){return k&&k.length>=3;});
+  if(fam&&PROV_SLUG[code]&&norm(PROV_SLUG[code]).indexOf(fam)===0)keys.push(norm(PROV_SLUG[code]));
+  box.textContent='تم التعرّف على اللعبة — أجمع كل سيرفراتها (المناطق) من المزود…';
+  var list=await getGameList(g);
+  var sib=list.filter(function(x){var a=norm(x.slug),b=norm(x.name);return keys.some(function(k){return a.indexOf(k)===0||b.indexOf(k)===0;});});
+  var cands={};sib.forEach(function(x){cands[x.slug]=x.name;});
+  var prefix=String(first.slug).split(/[_-]/)[0],sep=String(first.slug).indexOf('_')>-1?'_':'-';
+  if(Object.keys(cands).length<2){
+    ['eu','id','tw','bd','br','latam','vn','sgmy','sg','global','me','mena','cis','my','th','ph','sa','tr','pk','in','ru','na','jp','kr'].forEach(function(x){var sl=prefix+sep+x;if(!cands[sl])cands[sl]='';});
+  }
+  var slugs=Object.keys(cands),regs=[],done={};
+  var res=await Promise.all(slugs.map(function(sl){return sl===first.slug?Promise.resolve(first.regs):tryProducts(sl);}));
+  slugs.forEach(function(sl,i){var rr=res[i];if(!rr||!rr.length)return;var prods=[],seen={};
+    rr.forEach(function(r){r.products.forEach(function(p){if(!seen[p.product_key]){seen[p.product_key]=1;prods.push(p);}});});
+    if(!prods.length)return;
+    var nm=cands[sl]||(rr.length===1&&rr[0].name&&norm(rr[0].name)!=='global'?rr[0].name:'');
+    regs.push({slug:sl,name:regionName(nm,sl,prefix),products:prods});});
+  if(!regs.length)return first;
+  return {slug:first.slug,regs:regs};
 }
 function putServer(id,reg,mg){
   var s=cache[id].servers.filter(function(x){return x.slug===slugOk(reg.slug);})[0];
