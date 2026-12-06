@@ -4450,9 +4450,9 @@ function rowsToText(rows){return rows.filter(function(r){return r.name||r.price|
 function srvArr(g){var o=g.auto_servers&&typeof g.auto_servers==='object'?g.auto_servers:{};return Object.keys(o).map(function(k){return {slug:k,name:(o[k]&&o[k].name)||k,prices:(o[k]&&o[k].prices)||'',prices_usd:(o[k]&&o[k].prices_usd)||''};});}
 var ROWHEAD='<div class="at-r at-h" style="margin-bottom:4px"><span>اسم الباقة (تقدر تغيّره)</span><span>السعر (ج)</span><span>السعر ($)</span><span>Product Key</span><span>معاملات</span><span></span></div>';
 function srowHtml(r,i){return rowHtml(r,i).replace('data-act="delRow"','data-act="delSrow"');}
-function serverRowHtml(s,i){
-  var rows=withUsd(parseRules(s.prices),s.prices_usd);
-  return '<div class="at-srv" data-si="'+i+'" style="margin-top:10px;padding:10px;border:1px solid #e2e8f0;border-radius:12px"><div class="at-grid"><div><label>اسم السيرفر للعميل</label><input type="text" data-sk="name" value="'+esc(s.name)+'" placeholder="الشرق الأوسط"></div><div><label>الرمز (slug) من المزود</label><input type="text" data-sk="slug" dir="ltr" value="'+esc(s.slug)+'" placeholder="middle-east"></div></div><label>باقات وأسعار هذا السيرفر</label>'+ROWHEAD+'<div class="at-rows" data-srows>'+rows.map(srowHtml).join('')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-small" style="background:#64748b" data-act="addSrow"><i class="fas fa-plus"></i> إضافة باقة للسيرفر</button><button type="button" class="btn-small" style="background:#dc2626" data-act="delServer"><i class="fas fa-trash"></i> حذف السيرفر</button></div></div>';
+function serverRowHtml(s,i,arr){
+  var rows=withUsd(parseRules(s.prices),s.prices_usd),open=(arr&&arr.length>2)?'':' open';
+  return '<div class="at-srv" data-si="'+i+'"><details'+open+'><summary><b data-sname>'+esc(s.name||s.slug||'سيرفر جديد')+'</b><span class="at-chip" data-sstat></span></summary><div class="at-srvbody"><div class="at-grid"><div><label>اسم السيرفر للعميل</label><input type="text" data-sk="name" value="'+esc(s.name)+'" placeholder="الشرق الأوسط"></div><div><label>الرمز (slug) من المزود <small>(لو فاضي يتولد تلقائياً)</small></label><input type="text" data-sk="slug" dir="ltr" value="'+esc(s.slug)+'" placeholder="freefire_me"></div></div><label>باقات وأسعار هذا السيرفر</label>'+ROWHEAD+'<div class="at-rows" data-srows>'+rows.map(srowHtml).join('')+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn-small" style="background:#64748b" data-act="addSrow"><i class="fas fa-plus"></i> إضافة باقة للسيرفر</button><button type="button" class="btn-small" style="background:#dc2626" data-act="delServer"><i class="fas fa-trash"></i> حذف السيرفر</button></div></div></details></div>';
 }
 function serversHtml(g,c){
   var on=(g.auto_servers_on===true||g.auto_servers_on==='true'),code=g.auto_game_code||guessCode(g.name);
@@ -4467,11 +4467,14 @@ function serversHtml(g,c){
    '<button type="button" class="btn-small" style="background:#64748b;margin-top:10px" data-act="addServer"><i class="fas fa-plus"></i> إضافة سيرفر</button></div>';
 }
 function syncServers(ed){
-  var out=[];ed.querySelectorAll('[data-servers] .at-srv').forEach(function(el){
+  var out=[],mgS=marginOf(ed),used={};ed.querySelectorAll('[data-servers] .at-srv').forEach(function(el,idx){
     var o={};el.querySelectorAll('[data-sk]').forEach(function(i){o[i.dataset.sk]=i.value;});
-    var rows=[];el.querySelectorAll('[data-srows] .at-r').forEach(function(r){var x={orig:r.dataset.orig||''};r.querySelectorAll('input[data-k]').forEach(function(i){x[i.dataset.k]=i.value.trim();});rows.push(x);});
+    var rows=[];el.querySelectorAll('[data-srows] .at-r').forEach(function(r){var x={orig:r.dataset.orig||''};r.querySelectorAll('input[data-k]').forEach(function(i){x[i.dataset.k]=i.value.trim();});
+      if(!x.price&&Number(x.usd)>0)x.price=Math.ceil(Number(x.usd)*FX*(1+mgS/100))+' ج';rows.push(x);});
     var ren=[];rows.forEach(function(r){if(r.orig&&r.name&&r.orig!==r.name)ren.push([r.orig,r.name]);});
-    out.push({slug:slugOk(o.slug),name:String(o.name||'').trim(),prices:rowsToText(rows),prices_usd:usdLinesOf(rows),ren:ren});
+    var sl=slugOk(o.slug)||slugOk(String(o.name||'').replace(/\s+/g,'-'))||('srv'+(idx+1));
+    while(used[sl])sl+='x';used[sl]=1;
+    out.push({slug:sl,name:String(o.name||'').trim(),prices:rowsToText(rows),prices_usd:usdLinesOf(rows),ren:ren});
   });
   return out;
 }
@@ -4556,6 +4559,33 @@ async function resolveProv(typed,g,ed,box){
   if(!regs.length)return first;
   return {slug:first.slug,regs:regs};
 }
+
+(function(){var st=document.createElement('style');st.textContent='#tab-autotopup .at-srv{margin-top:10px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}#tab-autotopup .at-srv summary{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;list-style:none}#tab-autotopup .at-srv summary::-webkit-details-marker{display:none}#tab-autotopup .at-srv summary b{flex:1;min-width:0}#tab-autotopup .at-srvbody{padding:0 12px 12px}#tab-autotopup .at-r.at-bad input[data-k]{border-color:#f87171;background:#fef2f2}#tab-autotopup .at-bar{padding:10px 12px;border-radius:12px;background:#f1f5f9;font-size:.86rem;line-height:1.8;margin-bottom:10px}#tab-autotopup .at-sec{margin:16px 0 6px;font-weight:800;color:#334155;font-size:.95rem}';document.head.appendChild(st);})();
+function rowState(r){var m=[];if(!r.name)m.push('اسم');if(!r.price&&!(Number(r.usd)>0))m.push('سعر');if(!r.service)m.push('Product Key');return m;}
+function readRows(box,sel){var rows=[];box.querySelectorAll(sel+' .at-r').forEach(function(el){var x={el:el};el.querySelectorAll('input[data-k]').forEach(function(i){x[i.dataset.k]=i.value.trim();});rows.push(x);});return rows;}
+function refreshStatus(ed){
+  if(!ed)return;var tot=0,okN=0,bad=0,srvOk=0,srvN=0;
+  ed.querySelectorAll('[data-servers] .at-srv').forEach(function(el){
+    var rows=readRows(el,'[data-srows]'),good=0,wrong=0;
+    rows.forEach(function(r){var m=rowState(r),empty=!r.name&&!r.price&&!r.usd&&!r.service;if(empty){r.el.classList.remove('at-bad');return;}if(m.length){wrong++;r.el.classList.add('at-bad');}else{good++;r.el.classList.remove('at-bad');}});
+    var nm=el.querySelector('[data-sk="name"]'),sn=el.querySelector('[data-sname]'),ch=el.querySelector('[data-sstat]');
+    if(sn&&nm)sn.textContent=nm.value||'سيرفر جديد';
+    if(ch){ch.className='at-chip '+(good&&!wrong?'g':(good?'y':'r'));ch.textContent=good?(good+' باقة جاهزة'+(wrong?' • '+wrong+' ناقصة':'')):(wrong?wrong+' ناقصة':'فارغ');}
+    srvN++;if(good)srvOk++;tot+=good+wrong;okN+=good;bad+=wrong;
+  });
+  var mainRows=readRows(ed,'[data-rows]'),mg=0,mb=0;
+  mainRows.forEach(function(r){var empty=!r.name&&!r.price&&!r.usd&&!r.service;if(empty)return;if(rowState(r).length){mb++;r.el.classList.add('at-bad');}else{mg++;r.el.classList.remove('at-bad');}});
+  var bar=ed.querySelector('[data-bar]');
+  if(bar)bar.innerHTML='📊 الباقات الأساسية: <b>'+mg+'</b> جاهزة'+(mb?' • <b style="color:#b91c1c">'+mb+' ناقصة</b>':'')+' &nbsp;|&nbsp; السيرفرات: <b>'+srvOk+'</b> جاهز من '+srvN+' — باقات: <b>'+okN+'</b> جاهزة'+(bad?' • <b style="color:#b91c1c">'+bad+' ناقصة (محددة بالأحمر)</b>':'')+'<br><small style="color:#64748b">الباقة الجاهزة = اسم + سعر (أو سعر $ وهيتحسب بالجنيه تلقائياً) + Product Key.</small>';
+}
+function problems(ed){
+  var out=[];ed.querySelectorAll('[data-servers] .at-srv').forEach(function(el){
+    var nm=(el.querySelector('[data-sk="name"]')||{}).value||'سيرفر بدون اسم',rows=readRows(el,'[data-srows]'),miss={};
+    rows.forEach(function(r){if(!r.name&&!r.price&&!r.usd&&!r.service)return;rowState(r).forEach(function(k){miss[k]=(miss[k]||0)+1;});});
+    var ks=Object.keys(miss);if(ks.length)out.push('«'+nm+'»: '+ks.map(function(k){return miss[k]+' باقة بدون '+k;}).join('، '));
+  });
+  return out;
+}
 function putServer(id,reg,mg){
   var s=cache[id].servers.filter(function(x){return x.slug===slugOk(reg.slug);})[0];
   if(!s){s={slug:slugOk(reg.slug),name:reg.name||reg.slug,prices:'',prices_usd:''};cache[id].servers.push(s);}
@@ -4574,13 +4604,13 @@ function editorHtml(g){
   var c=cache[g._id]||(cache[g._id]={rows:withUsd(parseRules(g.auto_prices),g.auto_prices_usd),servers:srvArr(g)});if(!c.servers)c.servers=srvArr(g);
   var code=g.auto_game_code||guessCode(g.name),on=(g.auto_available===true||g.auto_available==='true');
   var opts=GAME_CODES.map(function(o){return '<option value="'+o[0]+'"'+(o[0]===code?' selected':'')+'>'+o[1]+'</option>';}).join('');
-  return '<label class="toggle-line" style="margin-bottom:12px"><input type="checkbox" data-f="avail"'+(on?' checked':'')+'><span>تفعيل الشحن التلقائي لهذه اللعبة</span></label>'+
+  return '<div class="at-bar" data-bar></div><label class="toggle-line" style="margin-bottom:12px"><input type="checkbox" data-f="avail"'+(on?' checked':'')+'><span>تفعيل الشحن التلقائي لهذه اللعبة</span></label>'+
    '<div class="at-grid"><div><label>نوع اللعبة (للتحقق من الحساب)</label><select data-f="code">'+opts+'</select></div>'+
    '<div><label>اسم حقل اللاعب</label><input type="text" data-f="plabel" value="'+esc(g.auto_player_label||'Player ID')+'"></div>'+
    '<div><label>اسم حقل المنطقة</label><input type="text" data-f="zlabel" value="'+esc(g.auto_zone_label||'Zone ID')+'"><label class="toggle-line"><input type="checkbox" data-f="zreq"'+(g.auto_zone_required===true?' checked':'')+'><span>إلزام Zone ID</span></label></div>'+
    '<div><label>عنوان الخيار للعميل</label><input type="text" data-f="title" value="'+esc(g.auto_title||'شحن مباشر فوري من الموقع ⚡')+'"></div></div>'+
    '<div class="at-grid"><div><label>سيرفر الباقات الأساسية (اختياري — مثال: MENA)</label><input type="text" data-f="mainRegion" dir="ltr" value="'+esc(g.auto_main_region||'')+'" placeholder="MENA"></div><div><label>لو الـ ID تابع لسيرفر مختلف</label><select data-f="regMode"><option value=""'+(g.auto_region_mode==='off'?'':' selected')+'>تلقائي — يمنع فقط لو السيرفر مختلف فعلاً</option><option value="off"'+(g.auto_region_mode==='off'?' selected':'')+'>لا تمنع العميل أبداً (حل مشكلة «غير متاح للشحن»)</option></select></div></div>'+ROWHEAD+
-   '<div class="at-rows" data-rows>'+c.rows.map(rowHtml).join('')+'</div>'+
+   '<div class="at-sec">① الباقات الأساسية</div><div class="at-rows" data-rows>'+c.rows.map(rowHtml).join('')+'</div>'+
    serversHtml(g,c)+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn-small" style="background:#64748b" data-act="addRow"><i class="fas fa-plus"></i> إضافة باقة</button>'+
    '<button type="button" class="btn-small" style="background:#0284c7" data-act="import"><i class="fas fa-file-import"></i> استيراد من باقات ID</button>'+
    '<button type="button" class="action-btn" style="background:#10b981;flex:1" data-act="save"><i class="fas fa-save"></i> حفظ القواعد</button></div><div class="at-msg" style="margin-top:8px;font-size:.86rem;line-height:1.8"></div>';
@@ -4590,9 +4620,12 @@ function rowHtml(r,i){
 }
 function syncRows(ed){
   var rows=[];ed.querySelectorAll('[data-rows] .at-r').forEach(function(el){var o={orig:el.dataset.orig||''};el.querySelectorAll('input[data-k]').forEach(function(i){o[i.dataset.k]=i.value.trim();});rows.push(o);});
+  var mgR=marginOf(ed);rows.forEach(function(r){if(!r.price&&Number(r.usd)>0)r.price=Math.ceil(Number(r.usd)*FX*(1+mgR/100))+' ج';});
   return rows;
 }
 $('atSearch').addEventListener('input',renderGames);
+$('atGames').addEventListener('input',function(e){var ed=e.target.closest('.at-ed');if(ed){clearTimeout(ed._t);ed._t=setTimeout(function(){refreshStatus(ed);},150);}});
+var _mo=new MutationObserver(function(){var ed=document.querySelector('#tab-autotopup .at-game.open .at-ed');if(ed&&ed.querySelector('[data-bar]'))refreshStatus(ed);_mo.takeRecords();});_mo.observe($('atGames'),{childList:true,subtree:true});
 $('atGames').addEventListener('click',async function(e){
   var actEl=e.target.closest('[data-act]');if(!actEl)return;
   var gEl=e.target.closest('.at-game');if(!gEl)return;var id=gEl.dataset.id,g=(globalGames||{})[id];if(!g)return;g._id=id;
@@ -4651,7 +4684,7 @@ $('atGames').addEventListener('click',async function(e){
     var avail=f('avail').checked;
     var srvList=syncServers(ed).filter(function(s){return s.slug&&buildRules(parseRules(s.prices)).count;});
     var srvOn=f('srvOn')?f('srvOn').checked:false;
-    if(srvOn&&!srvList.length){msg.style.color='#dc2626';msg.textContent='فعّلت السيرفرات لكن مفيش سيرفر واحد فيه باقة كاملة (اسم + سعر + Product Key).';return;}
+    if(srvOn&&!srvList.length){var pr=problems(ed);msg.style.color='#dc2626';msg.innerHTML='فعّلت السيرفرات لكن مفيش سيرفر فيه باقة كاملة.'+(pr.length?'<br>الناقص: '+pr.map(esc).join('<br>'):'<br>لا يوجد أي سيرفر — اضغط «جلب وإضافة كل السيرفرات بأسعارها» أو «إضافة سيرفر».');refreshStatus(ed);return;}
     if(avail&&!b.count&&!(srvOn&&srvList.length)){msg.style.color='#dc2626';msg.textContent='لا يمكن التفعيل بدون باقة واحدة على الأقل (اسم + سعر + Product Key).';return;}
     var srvObj={};srvList.forEach(function(s){srvObj[s.slug]={name:s.name||s.slug,prices:buildRules(parseRules(s.prices)).text,prices_usd:String(s.prices_usd||'')};});
     var defSel=f('srvDef')?slugOk(f('srvDef').value):'';if(defSel!=='__main'&&!srvObj[defSel])defSel=Object.keys(srvObj)[0]||'';
