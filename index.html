@@ -508,6 +508,23 @@
   };
 })();
 </script>
+<style id="wadj-css">
+/* ===== إضافة/خصم رصيد بالدولار والجنيه ===== */
+.wadj{margin-top:12px;padding:14px;border-radius:16px;border:1px solid var(--border,#e3eaf2);background:linear-gradient(180deg,#f8fbff,#f1f7fd)}
+.wadj-grid{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end}
+.wadj-f label{display:flex;align-items:center;gap:7px;margin-bottom:6px;font-size:.82rem;font-weight:800;color:#334155}
+.wadj-f input{width:100%;margin:0;text-align:center;font-weight:800;font-size:1.05rem;direction:ltr}
+.wadj-cur{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 5px;border-radius:7px;font-size:.78rem;font-weight:900;color:#fff}
+.wadj-usd .wadj-cur{background:#10b981}.wadj-egp .wadj-cur{background:#0ea5e9}
+.wadj-eq{display:grid;place-items:center;width:36px;height:36px;margin-bottom:3px;border-radius:50%;background:#fff;border:1px solid var(--border,#e3eaf2);color:#0ea5e9;font-size:.85rem;box-shadow:0 2px 6px rgba(15,23,42,.06)}
+.wadj-hint{margin-top:10px;font-size:.8rem;line-height:1.8;color:#64748b}
+.wadj-hint i{margin-inline-end:4px;color:#0ea5e9}
+.wadj-hint.wadj-live{padding:9px 12px;border-radius:12px;background:#fff;border:1px dashed #bae6fd;color:#0f172a}
+.wadj-res{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:3px;font-weight:700}
+.wadj-res .ok{color:#047857}.wadj-res .bad{color:#dc2626}
+.wadj-note{margin-top:10px}.wadj-note label{margin-bottom:6px}.wadj-note input{margin:0}
+@media(max-width:560px){.wadj-grid{grid-template-columns:1fr}.wadj-eq{margin:0 auto;transform:rotate(90deg)}}
+</style>
 </head>
 <body>
     <div id="authGate">
@@ -2466,13 +2483,19 @@
                       </div>
                       <div><strong>الرصيد: ${walletAdminMoney(egp,'EGP')}</strong><div class="wallet-admin-meta">ما يعادله ${walletAdminMoney(usd,'USD')}</div></div>
                     </div>
-                    <div class="row" style="margin-top:10px">
-                      <div><label>المبلغ بالدولار</label><input type="number" min="0.01" step="0.01" id="walletAdjAmt_${uid}" placeholder="مثال: 5.00"></div>
-                      <div><label>ملاحظة العملية</label><input id="walletAdjNote_${uid}" placeholder="سبب الإضافة أو الخصم"></div>
+                    <div class="wadj">
+                      <div class="wadj-grid">
+                        <div class="wadj-f wadj-usd"><label for="walletAdjAmt_${uid}"><span class="wadj-cur">$</span> المبلغ بالدولار</label><input type="number" inputmode="decimal" min="0.01" step="0.01" id="walletAdjAmt_${uid}" placeholder="مثال: 5.00" value="${walletAdminEscape(((walletAdjDraft[uid]||{}).usd)||'')}" oninput="walletAdjSync('${uid}','usd')"></div>
+                        <div class="wadj-eq" aria-hidden="true"><i class="fas fa-right-left"></i></div>
+                        <div class="wadj-f wadj-egp"><label for="walletAdjAmtEgp_${uid}"><span class="wadj-cur">ج</span> المبلغ بالجنيه المصري</label><input type="number" inputmode="decimal" min="0.01" step="0.01" id="walletAdjAmtEgp_${uid}" placeholder="مثال: 250.00" value="${walletAdminEscape(((walletAdjDraft[uid]||{}).egp)||'')}" oninput="walletAdjSync('${uid}','egp')"></div>
+                      </div>
+                      <div class="wadj-hint" id="walletAdjHint_${uid}"></div>
+                      <div class="wadj-note"><label for="walletAdjNote_${uid}">ملاحظة العملية</label><input id="walletAdjNote_${uid}" placeholder="سبب الإضافة أو الخصم" value="${walletAdminEscape(((walletAdjDraft[uid]||{}).note)||'')}" oninput="walletAdjNoteSave('${uid}')"></div>
                     </div>
                     <div class="btn-group"><button class="btn-small btn-green" onclick="adjustWalletUser('${uid}',1)">إضافة رصيد</button><button class="btn-small btn-red" onclick="adjustWalletUser('${uid}',-1)">خصم رصيد</button><button class="btn-small ${u.banned?'btn-green':'btn-red'}" onclick="setWalletUserBan('${uid}',${u.banned?'false':'true'})">${u.banned?'إلغاء الحظر':'حظر الحساب'}</button><button class="btn-small" style="background:#b45309" data-ws-open="${walletAdminEscape(uid)}"><i class="fas fa-store"></i> أسعار تاجر</button><button class="btn-small" style="background:#6d28d9" onclick="adminSetUserSecurityCode('${uid}')"><i class="fas fa-key"></i> رمز أمان جديد</button></div>
                   </div>`;
             }).join('');
+            rows.forEach(([uid])=>walletAdjHint(uid));
         }
         /* تعيين رمز أمان جديد لمستخدم نسيه (بنفس طريقة تشفير الموقع) */
         async function adminSecurityHash(code,salt,iterations){
@@ -2502,7 +2525,67 @@
                 alert('تم تعيين رمز الأمان الجديد بنجاح.\nالرمز: '+code+'\nأرسله للمستخدم. بعد دخوله يقدر يغيّره من حسابه بعد مرور 90 يومًا.');
             }catch(e){alert('تعذر حفظ رمز الأمان: '+(e&&e.message?e.message:e));}
         }
-        async function adjustWalletUser(uid,sign){if(!isAdminReady())return alert('يجب تسجيل الدخول أولاً.');const amount=Number(document.getElementById('walletAdjAmt_'+uid).value);const note=document.getElementById('walletAdjNote_'+uid).value.trim();const rate=Number(document.getElementById('walletUsdToEgp').value)||50;if(!Number.isFinite(amount)||amount<=0)return alert('أدخل مبلغًا صحيحًا أكبر من صفر.');const signedUsd=Math.round(amount*sign*10000)/10000;const signedEgp=Math.round(amount*rate*sign*100)/100;const user=walletUsersAdminCache[uid]||{};const currentEgp=Number.isFinite(Number(user.balanceEgp))?Number(user.balanceEgp):Number(user.balanceUsd||0)*rate;if(sign<0&&Math.abs(signedEgp)>currentEgp+0.001)return alert('الرصيد الحالي لا يكفي لهذا الخصم.');if(!confirm(`تأكيد ${sign>0?'إضافة':'خصم'} ${Math.abs(signedEgp).toFixed(2)} جنيه (ما يعادل ${amount.toFixed(2)} دولار بالسعر الحالي) ${sign>0?'إلى':'من'} رصيد ${user.username?'@'+user.username:(user.email||uid)}؟`))return;try{const ref=db.ref('wallet_users/'+uid);const tx=await ref.transaction(cur=>{cur=cur&&typeof cur==='object'?cur:{};const balEgp=Number.isFinite(Number(cur.balanceEgp))?Number(cur.balanceEgp):Number(cur.balanceUsd||0)*rate;if(!Number.isFinite(balEgp)||balEgp+signedEgp< -0.001)return;cur.balanceEgp=Math.round((balEgp+signedEgp)*100)/100;cur.balanceUsd=Math.round((cur.balanceEgp/rate)*10000)/10000;cur.updatedAt=Date.now();return cur;});if(!tx.committed)throw new Error('لم يتم تحديث الرصيد؛ قد يكون الرصيد تغير أو لا يكفي.');const logKey=db.ref('wallet_admin_adjustments').push().key;await db.ref('wallet_admin_adjustments/'+logKey).set({uid,email:user.email||'',amount:signedUsd,amountEgp:signedEgp,reason:note,admin:auth.currentUser.email||'',createdAt:firebase.database.ServerValue.TIMESTAMP});await refreshWalletUsers();alert('تم تحديث الرصيد بنجاح.');}catch(e){alert('تعذر تعديل الرصيد: '+dbErrorMessage(e));}}
+        /* ===== إضافة/خصم الرصيد بالدولار أو بالجنيه (تزامن تلقائي بين الخانتين) ===== */
+        const walletAdjDraft={};   // مسودة المبالغ لكل مستخدم حتى لا تضيع عند إعادة رسم القائمة
+        let walletAdjBusy=false;
+        function walletAdjRate(){return Number(document.getElementById('walletUsdToEgp')?.value)||50;}
+        function walletAdjUserEgp(uid,rate){const u=walletUsersAdminCache[uid]||{};return Number.isFinite(Number(u.balanceEgp))?Number(u.balanceEgp):Number(u.balanceUsd||0)*rate;}
+        function walletAdjNoteSave(uid){const el=document.getElementById('walletAdjNote_'+uid);const d=walletAdjDraft[uid]=walletAdjDraft[uid]||{};d.note=el?el.value:'';}
+        function walletAdjResolve(uid){
+            const uEl=document.getElementById('walletAdjAmt_'+uid),eEl=document.getElementById('walletAdjAmtEgp_'+uid);
+            if(!uEl||!eEl)return null;
+            const rate=walletAdjRate(),src=((walletAdjDraft[uid]||{}).src)==='egp'?'egp':'usd';
+            let usd,egp;
+            if(src==='egp'){egp=Number(eEl.value);usd=egp/rate;}else{usd=Number(uEl.value);egp=usd*rate;}
+            if(!(Number.isFinite(usd)&&usd>0&&Number.isFinite(egp)&&egp>0))return null;
+            return {usd,egp,rate,src};
+        }
+        function walletAdjHint(uid){
+            const box=document.getElementById('walletAdjHint_'+uid);if(!box)return;
+            const rate=walletAdjRate(),a=walletAdjResolve(uid);
+            if(!a){box.className='wadj-hint';box.innerHTML='<i class="fas fa-circle-info"></i> سعر الصرف الحالي: <b>1$ = '+rate.toFixed(2)+' ج.م</b> — اكتب بأي عملة والثانية تتحسب تلقائيًا.';return;}
+            const cur=walletAdjUserEgp(uid,rate),after=Math.round((cur+a.egp)*100)/100,low=Math.round((cur-a.egp)*100)/100;
+            const fmt=(e)=>e.toFixed(2)+' ج.م (≈ '+(e/rate).toFixed(2)+' $)';
+            box.className='wadj-hint wadj-live';
+            box.innerHTML='<div><i class="fas fa-calculator"></i> المبلغ: <b>'+a.egp.toFixed(2)+' ج.م</b> = <b>'+a.usd.toFixed(2)+' $</b></div>'
+              +'<div class="wadj-res"><span class="ok">بعد الإضافة: '+fmt(after)+'</span><span class="'+(low<-0.001?'bad':'')+'">'+(low<-0.001?'الرصيد لا يكفي للخصم':'بعد الخصم: '+fmt(Math.max(0,low)))+'</span></div>';
+        }
+        function walletAdjSync(uid,src){
+            const uEl=document.getElementById('walletAdjAmt_'+uid),eEl=document.getElementById('walletAdjAmtEgp_'+uid);
+            if(!uEl||!eEl)return;
+            const rate=walletAdjRate(),d=walletAdjDraft[uid]=walletAdjDraft[uid]||{};d.src=src;
+            if(src==='usd'){const v=uEl.value===''?NaN:Number(uEl.value);eEl.value=(Number.isFinite(v)&&v>0)?(Math.round(v*rate*100)/100).toFixed(2):'';}
+            else{const v=eEl.value===''?NaN:Number(eEl.value);uEl.value=(Number.isFinite(v)&&v>0)?(Math.round(v/rate*100)/100).toFixed(2):'';}
+            d.usd=uEl.value;d.egp=eEl.value;
+            walletAdjHint(uid);
+        }
+        async function adjustWalletUser(uid,sign){
+            if(!isAdminReady())return alert('يجب تسجيل الدخول أولاً.');
+            if(walletAdjBusy)return;
+            const note=(document.getElementById('walletAdjNote_'+uid)?.value||'').trim();
+            const a=walletAdjResolve(uid);
+            if(!a)return alert('أدخل مبلغًا صحيحًا أكبر من صفر (بالدولار أو بالجنيه المصري).');
+            const rate=a.rate;
+            const signedUsd=Math.round(a.usd*sign*10000)/10000;
+            const signedEgp=Math.round(a.egp*sign*100)/100;
+            const user=walletUsersAdminCache[uid]||{};
+            const currentEgp=walletAdjUserEgp(uid,rate);
+            if(sign<0&&Math.abs(signedEgp)>currentEgp+0.001)return alert('الرصيد الحالي ('+currentEgp.toFixed(2)+' ج.م) لا يكفي لهذا الخصم.');
+            if(!confirm(`تأكيد ${sign>0?'إضافة':'خصم'} ${Math.abs(signedEgp).toFixed(2)} جنيه (ما يعادل ${a.usd.toFixed(2)} دولار بسعر الصرف ${rate.toFixed(2)}) ${sign>0?'إلى':'من'} رصيد ${user.username?'@'+user.username:(user.email||uid)}؟`))return;
+            walletAdjBusy=true;
+            document.querySelectorAll('.wallet-admin-card .btn-group button').forEach(b=>b.disabled=true);
+            try{
+                const ref=db.ref('wallet_users/'+uid);
+                const tx=await ref.transaction(cur=>{cur=cur&&typeof cur==='object'?cur:{};const balEgp=Number.isFinite(Number(cur.balanceEgp))?Number(cur.balanceEgp):Number(cur.balanceUsd||0)*rate;if(!Number.isFinite(balEgp)||balEgp+signedEgp< -0.001)return;cur.balanceEgp=Math.round((balEgp+signedEgp)*100)/100;cur.balanceUsd=Math.round((cur.balanceEgp/rate)*10000)/10000;cur.updatedAt=Date.now();return cur;});
+                if(!tx.committed)throw new Error('لم يتم تحديث الرصيد؛ قد يكون الرصيد تغير أو لا يكفي.');
+                const logKey=db.ref('wallet_admin_adjustments').push().key;
+                await db.ref('wallet_admin_adjustments/'+logKey).set({uid,email:user.email||'',amount:signedUsd,amountEgp:signedEgp,reason:note,admin:auth.currentUser.email||'',createdAt:firebase.database.ServerValue.TIMESTAMP});
+                delete walletAdjDraft[uid];
+                await refreshWalletUsers();
+                alert('تم تحديث الرصيد بنجاح.');
+            }catch(e){alert('تعذر تعديل الرصيد: '+dbErrorMessage(e));}
+            finally{walletAdjBusy=false;document.querySelectorAll('.wallet-admin-card .btn-group button').forEach(b=>b.disabled=false);}
+        }
 
 
         let adminNotificationsEnabled = false;
@@ -5004,10 +5087,10 @@ function renderReqs(){
     if(inf.earned<inf.committed)warns.push('نقاطه المحسوبة ('+inf.earned+') أقل من اللي استبدله/حجزه ('+inf.committed+') — راجع قبل التسليم');
     return '<div class="pt-g" style="align-items:flex-start"><div class="i"><b>🎁 '+esc((g&&g.name)||r.giftName)+'</b> <span class="pt-chip y">'+cost+' نقطة</span><small>'+who(r)+' • '+(r.createdAt?esc(new Date(Number(r.createdAt)).toLocaleString('ar-EG')):'')+'</small>'+(r.details?'<small style="color:#0f172a;font-weight:800">'+esc(r.ask||'التفاصيل')+': '+esc(r.details)+'</small>':'')+'<small>نقاطه: مكتسبة '+inf.earned+' • محجوزة/مستبدلة '+inf.committed+'</small>'+warns.map(function(w){return '<div class="pt-warn">⚠️ '+esc(w)+'</div>';}).join('')+'<details style="margin-top:6px"><summary style="cursor:pointer;font-size:.8rem;color:#0ea5e9">الطلبات المحتسبة له ('+(inf.orders||[]).length+')</summary>'+(inf.orders||[]).slice(0,15).map(function(o){return '<small>'+esc(o.game)+' • '+esc(o.pack)+' • '+o.amt+' ج • +'+o.pts+' نقطة • '+(o.smm?'سوشيال':(o.auto?'تلقائي':'يدوي'))+(o.noProv?' ⚠️ بدون رد المزود':'')+'</small>';}).join('')+'</details></div><button type="button" class="btn-small" style="background:#16a34a" data-ap="'+esc(r.uid)+'|'+esc(r.key)+'">تم التسليم</button><button type="button" class="btn-small" style="background:#dc2626" data-rj="'+esc(r.uid)+'|'+esc(r.key)+'">رفض (ترجع النقاط)</button></div>';
   }
-  function row(r){var g=S.gifts[r.giftId];return '<div class="pt-g"><div class="i"><b>'+esc((g&&g.name)||r.giftName)+'</b> '+(r.status==='fulfilled'?'<span class="pt-chip g">تم التسليم</span>':(r.status==='processing'?'<span class="pt-chip y">جاري المعالجة</span>':'<span class="pt-chip r">مرفوض</span>'))+'<small>'+who(r)+' • '+esc(String(r.cost))+' نقطة'+(r.details?' • '+esc(r.details):'')+(r.adminNote?' • '+esc(r.adminNote):'')+'</small></div></div>';}
+  function row(r){var g=S.gifts[r.giftId];return '<div class="pt-g"><div class="i"><b>'+esc((g&&g.name)||r.giftName)+'</b> '+(r.status==='fulfilled'?'<span class="pt-chip g">تم التسليم</span>':(r.status==='processing'?'<span class="pt-chip y">جاري المعالجة</span>':'<span class="pt-chip r">مرفوض</span>'))+'<small>'+who(r)+' • '+esc(String(r.cost))+' نقطة'+(r.details?' • '+esc(r.details):'')+(r.adminNote?' • '+esc(r.adminNote):'')+'</small></div>'+(r.status==='processing'?'<button type="button" class="btn-small" style="background:#16a34a" data-ap="'+esc(r.uid)+'|'+esc(r.key)+'|1">إكمال التسليم</button><button type="button" class="btn-small" style="background:#dc2626" data-rj="'+esc(r.uid)+'|'+esc(r.key)+'|1">رفض</button>':'')+'</div>';}
   box.innerHTML='<div style="font-weight:800;color:#0f172a">قيد المراجعة ('+pend.length+')</div>'+(pend.length?pend.map(card).join(''):'<div style="margin:6px 0 12px">لا توجد طلبات.</div>')+(done.length?'<div style="font-weight:800;color:#0f172a;margin-top:14px">آخر الطلبات المنتهية</div>'+done.map(row).join(''):'');
 }
-async function approve(uid,key){
+async function approve(uid,key,force){
   if(!ok()||rqBusy)return;var r=S.reqs.filter(function(x){return x.uid===uid&&x.key===key;})[0];if(!r)return;
   var g=S.gifts[r.giftId],stock=g?Number(g.stock):NaN;
   if(g&&g.stock!==undefined&&g.stock!==null&&g.stock!==''&&stock===0){alert('الكمية خلصت لهذه الهدية.');return;}
@@ -5017,10 +5100,16 @@ async function approve(uid,key){
   var note=String(n).trim().slice(0,300);
   rqBusy=true;var path='wallet_points_redeems/'+uid+'/'+key,claimed=false;
   try{
-    var claim=await db.ref(path+'/status').transaction(function(c){return c==='pending'?'processing':undefined;});
-    if(!claim.committed){alert('الطلب اتعالج قبل كده.');rqBusy=false;loadReqs();return;}
+    var claim=await db.ref(path+'/status').transaction(function(c){
+      /* أول استدعاء بيكون بقيمة محلية null (مفيش كاش) — لازم نرجّع قيمة مش undefined عشان Firebase يتحقق من السيرفر ويعيد المحاولة بالقيمة الحقيقية */
+      if(c===null)return 'processing';
+      return (c==='pending'||(force&&c==='processing'))?'processing':undefined;
+    },undefined,false);
+    if(!claim.committed){var cs='';try{cs=(await db.ref(path+'/status').once('value')).val()||'';}catch(_){}
+      alert(cs==='fulfilled'?'الطلب ده اتسلّم قبل كده.':cs==='rejected'?'الطلب ده اترفض قبل كده.':cs==='processing'?'الطلب ده شغّال عليه حالياً (جاري المعالجة). لو واقف، اضغط «تم التسليم» من قائمة الطلبات المنتهية.':'تعذر تغيير حالة الطلب (الحالة الحالية: '+(cs||'غير معروفة')+').');
+      rqBusy=false;loadReqs();return;}
     claimed=true;
-    if(g&&Number.isFinite(stock)&&stock>0)await db.ref('wallet_settings/pointsGifts/'+r.giftId+'/stock').transaction(function(c){return (typeof c==='number'&&c>0)?c-1:undefined;});
+    if(g&&Number.isFinite(stock)&&stock>0)await db.ref('wallet_settings/pointsGifts/'+r.giftId+'/stock').transaction(function(c){if(c===null)return 0;return (typeof c==='number'&&c>0)?c-1:undefined;},undefined,false);
     await db.ref(path).update({status:'fulfilled',adminNote:note||'تم تسليم هديتك، شكراً لك!',reviewedAt:firebase.database.ServerValue.TIMESTAMP,reviewedBy:(auth.currentUser&&auth.currentUser.email)||''});
   }catch(e){
     if(claimed){try{await db.ref(path+'/status').set('pending');}catch(_){}}
@@ -5028,17 +5117,17 @@ async function approve(uid,key){
   }
   rqBusy=false;await loadGifts();loadReqs();
 }
-async function reject(uid,key){
+async function reject(uid,key,force){
   if(!ok()||rqBusy)return;var reason=prompt('سبب الرفض (هيظهر للعميل، ونقاطه هترجع تلقائياً):','');if(reason===null)return;
   rqBusy=true;var path='wallet_points_redeems/'+uid+'/'+key;
   try{
-    var t=await db.ref(path+'/status').transaction(function(c){return c==='pending'?'rejected':undefined;});
-    if(!t.committed)alert('الطلب اتعالج قبل كده.');
+    var t=await db.ref(path+'/status').transaction(function(c){if(c===null)return 'rejected';return (c==='pending'||(force&&c==='processing'))?'rejected':undefined;},undefined,false);
+    if(!t.committed){var cs2='';try{cs2=(await db.ref(path+'/status').once('value')).val()||'';}catch(_){}alert(cs2==='fulfilled'?'الطلب ده اتسلّم قبل كده.':cs2==='rejected'?'الطلب ده اترفض قبل كده.':'الطلب شغّال عليه حالياً أو تغيّرت حالته ('+(cs2||'؟')+').');}
     else await db.ref(path).update({adminNote:String(reason).trim().slice(0,300),reviewedAt:firebase.database.ServerValue.TIMESTAMP,reviewedBy:(auth.currentUser&&auth.currentUser.email)||''});
   }catch(e){alert('تعذر الرفض: '+((e&&e.message)||''));}
   rqBusy=false;loadReqs();
 }
-$('mzprqList').addEventListener('click',function(e){var a=e.target.closest('[data-ap]'),r=e.target.closest('[data-rj]');if(a){var p=a.getAttribute('data-ap').split('|');approve(p[0],p[1]);}if(r){var q=r.getAttribute('data-rj').split('|');reject(q[0],q[1]);}});
+$('mzprqList').addEventListener('click',function(e){var a=e.target.closest('[data-ap]'),r=e.target.closest('[data-rj]');if(a){var p=a.getAttribute('data-ap').split('|');approve(p[0],p[1],p[2]==='1');}if(r){var q=r.getAttribute('data-rj').split('|');reject(q[0],q[1],q[2]==='1');}});
 $('mzprqRefresh').onclick=function(){loadGifts().then(loadReqs);};
 
 window.mzPtsAdminOpen=async function(){
@@ -5046,6 +5135,84 @@ window.mzPtsAdminOpen=async function(){
   try{S.cfg=(await db.ref('wallet_settings/points').once('value')).val();fillSettings();await loadGifts();hint();}catch(e){$('ptSaveMsg').textContent='تعذر قراءة الإعدادات: '+((e&&e.message)||'');}
 };
 fillSettings();hint();
+})();
+</script>
+<style id="wusd-css">
+.wusd{margin-top:8px;padding:10px 12px;border-radius:14px;border:1px dashed #7dd3fc;background:#f0f9ff}
+.wusd-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.wusd-bar b{font-size:.78rem;color:#0369a1}
+.wusd-bar button{padding:6px 10px;border:0;border-radius:9px;font-size:.76rem;font-weight:800;color:#fff;background:#0ea5e9;cursor:pointer}
+.wusd-bar button.g{background:#10b981}.wusd-bar button.o{background:#64748b}
+.wusd-pre{max-height:190px;overflow:auto;direction:rtl;font-size:.8rem;line-height:1.9;color:#0f172a;white-space:pre-wrap;word-break:break-word}
+.wusd-pre .bad{color:#dc2626;font-weight:800}.wusd-pre .un{color:#b45309}
+.wusd-sum{font-size:.74rem;color:#475569;margin-top:4px}
+</style>
+<script id="wusd-tools">
+(function(){
+  var AR='٠١٢٣٤٥٦٧٨٩',PR='۰۱۲۳۴۵۶۷۸۹';
+  function lat(t){return String(t==null?'':t).replace(/[٠-٩]/g,function(d){return AR.indexOf(d);}).replace(/[۰-۹]/g,function(d){return PR.indexOf(d);});}
+  function rate(){var n=Number((document.getElementById('walletUsdToEgp')||{}).value);return n>0?n:0;}
+  function esc(t){return String(t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  /* تحويل سطر واحد "اسم = سعر ج [بدل سعر] [| غير متوفر]" */
+  function conv(line,r){
+    var eq=line.indexOf('=');if(eq<1)return {ok:false,why:'مفيش علامة = (الصيغة: اسم الباقة = السعر ج)'};
+    var left=line.slice(0,eq).trim(),full=line.slice(eq+1),bar=full.indexOf('|'),right=bar>-1?full.slice(0,bar):full,tail=bar>-1?lat(full.slice(bar)).trim():'';
+    var n=0,out=lat(right).replace(/([0-9][0-9,]*(?:\.[0-9]+)?)(?=\s*(?:جنيه مصري|جنيه|ج\.م|EGP|ج)?(?:\s|$|بدل))/gi,function(t){var v=Number(t.replace(/,/g,''));if(!isFinite(v))return t;n++;return (Math.round(v/r*100)/100).toLocaleString('en-US',{maximumFractionDigits:2})+' $';}).replace(/جنيه مصري|جنيه|ج\.م|EGP|ج(?=\s|$)/gi,'');
+    if(!n)return {ok:false,why:'مفيش سعر مفهوم بعد علامة ='};
+    return {ok:true,line:left+' = '+out.replace(/\s+/g,' ').trim()+(tail?' '+tail:''),un:/غير\s*(?:متوفر|متاح)/.test(tail)};
+  }
+  function build(text,r){
+    var lines=String(text||'').split(/\r?\n/),ok=[],html=[],bad=0,un=0,cnt=0;
+    lines.forEach(function(l){
+      if(!l.trim())return;var c=conv(l,r);
+      if(c.ok){cnt++;if(c.un)un++;ok.push(c.line);html.push('<div'+(c.un?' class="un"':'')+'>'+esc(c.line)+'</div>');}
+      else{bad++;html.push('<div class="bad">⚠️ '+esc(l.trim())+' — '+esc(c.why)+'</div>');}
+    });
+    return {text:ok.join('\n'),html:html.join(''),bad:bad,cnt:cnt,un:un};
+  }
+  /* ترتيب/تنظيف نص الجنيه: أرقام لاتينية، مسافات نظيفة، حذف الأسطر الفاضية، (اختياري) ترتيب بالسعر */
+  function tidy(text,sort){
+    var rows=[];String(text||'').split(/\r?\n/).forEach(function(l){
+      if(!l.trim())return;var eq=l.indexOf('=');if(eq<1){rows.push({k:Infinity,t:l.trim()});return;}
+      var name=l.slice(0,eq).trim().replace(/\s+/g,' '),rest=lat(l.slice(eq+1)).replace(/\s*\|\s*/g,' | ').replace(/\s+/g,' ').trim();
+      var m=rest.match(/[0-9][0-9,]*(?:\.[0-9]+)?/);rows.push({k:m?Number(m[0].replace(/,/g,'')):Infinity,t:name+' = '+rest});
+    });
+    if(sort)rows=rows.map(function(r,i){r.i=i;return r;}).sort(function(a,b){return a.k===b.k?a.i-b.i:a.k-b.k;});
+    return rows.map(function(r){return r.t;}).join('\n');
+  }
+  function attach(eg,usd){
+    if(!eg||!usd||usd.dataset.wusd)return;usd.dataset.wusd='1';
+    var box=document.createElement('div');box.className='wusd';
+    box.innerHTML='<div class="wusd-bar"><b>⚡ معاينة الدولار التلقائي</b><button type="button" class="g" data-a="fill">انسخ للدولار اليدوي</button><button type="button" data-a="tidy">🧹 ترتيب القائمة</button><button type="button" class="o" data-a="sort">↑ ترتيب بالسعر</button></div><div class="wusd-pre"></div><div class="wusd-sum"></div>';
+    usd.parentNode.appendChild(box);
+    var pre=box.querySelector('.wusd-pre'),sum=box.querySelector('.wusd-sum'),last='';
+    function refresh(force){
+      var r=rate(),sig=eg.value+'|'+r;if(!force&&sig===last)return;last=sig;
+      if(!r){pre.innerHTML='<div class="bad">اكتب سعر الدولار في إعدادات المحفظة أولاً.</div>';sum.textContent='';return;}
+      if(!eg.value.trim()){pre.innerHTML='<span style="color:#64748b">اكتب الأسعار بالجنيه وهتظهر هنا بالدولار فوراً.</span>';sum.textContent='سعر الدولار: '+r+' ج';return;}
+      var b=build(eg.value,r);pre.innerHTML=b.html;
+      sum.innerHTML='سعر الدولار المستخدم: <b>'+r+' ج</b> • باقات متحوّلة: <b>'+b.cnt+'</b>'+(b.un?' • غير متوفر: '+b.un:'')+(b.bad?' • <b style="color:#dc2626">أسطر محتاجة مراجعة: '+b.bad+'</b>':'')+'<br>الموقع بيحوّل تلقائياً بنفس السعر لو خيار «حوّل تلقائياً» مفعّل — والمربع اليدوي بيغلب التلقائي لو اتكتب فيه سعر للباقة.';
+    }
+    eg.addEventListener('input',function(){refresh(true);});
+    box.addEventListener('click',function(e){
+      var a=e.target.getAttribute&&e.target.getAttribute('data-a');if(!a)return;
+      if(a==='tidy'||a==='sort'){eg.value=tidy(eg.value,a==='sort');refresh(true);return;}
+      if(a==='fill'){var r=rate();if(!r)return alert('اكتب سعر الدولار في إعدادات المحفظة أولاً.');var b=build(eg.value,r);
+        if(!b.cnt)return alert('مفيش أسعار صالحة للتحويل.');
+        if(b.bad&&!confirm('فيه '+b.bad+' سطر مش مفهوم وهيتجاهله التحويل. تكمل؟'))return;
+        if(usd.value.trim()&&!confirm('المربع اليدوي بالدولار فيه كتابة حالياً، هيتم استبدالها بالأسعار المحوّلة بسعر '+r+'. تكمل؟'))return;
+        usd.value=b.text;usd.dispatchEvent(new Event('input',{bubbles:true}));alert('تم نسخ '+b.cnt+' باقة للمربع اليدوي بالدولار. (لو غيّرت سعر الدولار بعدين اعمل نسخ تاني، أو سيب المربع فاضي ليتحدث تلقائياً).');}
+    });
+    refresh(true);box._refresh=refresh;
+    setInterval(function(){if(document.body.contains(box))refresh(false);},800);
+  }
+  function scan(){
+    attach(document.getElementById('gIdPrices'),document.getElementById('gIdPricesUsd'));
+    attach(document.getElementById('gAccPrices'),document.getElementById('gAccPricesUsd'));
+    document.querySelectorAll('#customMethodsContainer .custom-method-item').forEach(function(it){attach(it.querySelector('.cm-prices'),it.querySelector('.cm-prices-usd'));});
+  }
+  setInterval(scan,900);scan();
+  window.mzUsdTools={conv:conv,build:build,tidy:tidy};
 })();
 </script>
 </body>
