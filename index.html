@@ -780,11 +780,13 @@
         <div id="tab-games" class="tab-content">
             <h2 id="gameSectionTitle">إدارة المنتجات <i class="fas fa-box-open" style="color:var(--primary);"></i></h2>
             <div class="form-section" style="border-top:4px solid #0d9488;background:linear-gradient(135deg,#f0fdfa,#ffffff)">
-                <h3><i class="fas fa-dollar-sign" style="color:#0d9488"></i> تحويل أسعار الألعاب إلى الدولار تلقائياً</h3>
-                <p style="color:#64748b;line-height:1.8">اكتب سعر الصرف هنا، ثم فعّل التحويل لكل قائمة على حدة من مفاتيح ID أو الحساب أو طرق الشحن المخصصة داخل بيانات اللعبة. القوائم التي لا تفعّلها تظل كما هي، وأي أسعار بالدولار تكتبها يدوياً لها الأولوية.</p>
-                <div class="row" style="align-items:center">
-                    <div><label>سعر الدولار الحالي بالجنيه المصري</label><input type="number" id="gameUsdRate" min="0.01" step="0.01" placeholder="مثال: 50"></div>
+                <h3><i class="fas fa-dollar-sign" style="color:#0d9488"></i> سعر الدولار العام — تحويل ذكي لكل الأسعار</h3>
+                <p style="color:#64748b;line-height:1.9;margin-top:0">اكتب أسعارك <b>بالجنيه فقط</b> (ID، حساب، طرق مخصصة، الشحن التلقائي)، والموقع يحوّلها للدولار تلقائياً لما العميل يختار عملة الدولار بنفس سعر الصرف هنا، ويكتبها <b dir="ltr">USD</b>. الأسعار بتتحدث لحظياً كل ما تغيّر سعر الدولار. <b>منصات السوشيال ميديا خارج النظام ده.</b></p>
+                <div class="row" style="align-items:end">
+                    <div><label for="gameUsdRate">سعر الدولار بالجنيه (1 USD = ؟ ج)</label><input type="number" id="gameUsdRate" min="0.01" step="0.01" inputmode="decimal" placeholder="مثال: 53" oninput="usdGlobalPreview()"></div>
+                    <div><label>مثال حي</label><div id="usdGlobalExample" style="padding:11px 12px;border-radius:12px;background:#fff;border:1px dashed #5eead4;font-weight:800;color:#0f766e;direction:ltr;text-align:center">—</div></div>
                 </div>
+                <label class="toggle-line" style="margin:12px 0 4px"><input type="checkbox" id="usdGlobalForce" checked><span><b>تفعيل التحويل التلقائي لكل الأسعار</b> (بيتجاهل خانات الدولار اليدوية ومفاتيح التحويل الفردية، ويثبّت سعر الصرف على سعرك بدل السعر اللحظي)</span></label>
                 <button class="action-btn" type="button" id="saveUsdPricingBtn" onclick="saveUsdPricingSettings()"><i class="fas fa-save"></i> حفظ وتطبيق إعدادات الدولار</button>
                 <div id="usdPricingStatus" style="margin-top:10px;color:#047857;font-size:.85rem" aria-live="polite"></div>
             </div>
@@ -1192,6 +1194,8 @@
             if(wrap)wrap.style.opacity=all&&all.checked?'.55':'1';
             document.querySelectorAll('.usd-pricing-game-check').forEach(el=>el.disabled=!!(all&&all.checked));
         }
+        function usdGlobalPreview(){const r=Number((document.getElementById('gameUsdRate')||{}).value),b=document.getElementById('usdGlobalExample');if(!b)return;b.textContent=r>0?('100 ج  →  '+(Math.round(100/r*100)/100).toLocaleString('en-US')+' USD'):'—';}
+        window.usdGlobalPreview=usdGlobalPreview;
         async function saveUsdPricingSettings(){
             if(!isAdminReady())return alert('يجب تسجيل الدخول أولاً.');
             const rate=Number(document.getElementById('gameUsdRate').value);
@@ -1199,12 +1203,14 @@
             const btn=document.getElementById('saveUsdPricingBtn'),status=document.getElementById('usdPricingStatus');
             btn.disabled=true;status.textContent='جاري حفظ سعر الصرف…';
             try{
+                const force=!!(document.getElementById('usdGlobalForce')||{checked:true}).checked;
                 await db.ref('wallet_settings/usdToEgp').set(rate);
+                await db.ref('settings/usdGlobal').set({force:force,label:'USD',updatedAt:firebase.database.ServerValue.TIMESTAMP,updatedBy:(auth.currentUser&&auth.currentUser.email)||''});
                 const check=await db.ref('wallet_settings/usdToEgp').once('value');
                 if(Number(check.val())!==rate)throw new Error('لم يتم التأكد من حفظ سعر الصرف.');
                 document.getElementById('walletUsdToEgp').value=rate;
-                status.textContent='تم حفظ سعر الصرف. سيُحدّث الموقع الأسعار تلقائياً للقوائم التي فعّلت تحويلها داخل كل لعبة.';
-                alert('تم حفظ سعر الصرف بنجاح.');
+                status.textContent=force?('تم الحفظ ✅ — كل الأسعار بالجنيه بتتحوّل للدولار (USD) بسعر '+rate+' ج، وتتحدث عند العملاء لحظياً.'):'تم حفظ سعر الصرف. التحويل التلقائي العام متوقف: كل قائمة تتبع إعداداتها الفردية.';
+                alert('تم الحفظ بنجاح.');
             }catch(e){status.textContent='تعذر الحفظ: '+dbErrorMessage(e);alert('تعذر حفظ سعر الدولار: '+dbErrorMessage(e));}
             finally{btn.disabled=false;}
         }
@@ -2764,7 +2770,12 @@
                     const rate=Number(snap.val())||'';
                     document.getElementById('walletUsdToEgp').value=rate;
                     document.getElementById('gameUsdRate').value=rate;
+                    if(window.usdGlobalPreview)usdGlobalPreview();
                 }
+            });
+            safeListener(db.ref('settings/usdGlobal'), snap => {
+                const v=snap.val();window.mzUsdForceOn=!v||v.force!==false;
+                const c=document.getElementById('usdGlobalForce');if(c)c.checked=window.mzUsdForceOn;
             });
             safeListener(db.ref('wallet_settings/depositMethods'), snap => { if(!snap.exists()){const defaults={vodafone:{label:'فودافون كاش',target:'01019614169',kind:'phone',logo:'',enabled:true},etisalat:{label:'اتصالات كاش',target:'01125808758',kind:'phone',logo:'',enabled:true},binance:{label:'Binance Pay',target:'1231533425',kind:'id',logo:'',enabled:true}};db.ref('wallet_settings/depositMethods').set(defaults).catch(e=>console.warn('تعذر إنشاء طرق الإيداع الافتراضية',e));return;} walletMethodsAdminCache=snap.val()||{}; renderWalletMethodsAdmin(); });
             safeListener(db.ref('wallet_users'), snap => {
@@ -5157,7 +5168,7 @@ fillSettings();hint();
   function conv(line,r){
     var eq=line.indexOf('=');if(eq<1)return {ok:false,why:'مفيش علامة = (الصيغة: اسم الباقة = السعر ج)'};
     var left=line.slice(0,eq).trim(),full=line.slice(eq+1),bar=full.indexOf('|'),right=bar>-1?full.slice(0,bar):full,tail=bar>-1?lat(full.slice(bar)).trim():'';
-    var n=0,out=lat(right).replace(/([0-9][0-9,]*(?:\.[0-9]+)?)(?=\s*(?:جنيه مصري|جنيه|ج\.م|EGP|ج)?(?:\s|$|بدل))/gi,function(t){var v=Number(t.replace(/,/g,''));if(!isFinite(v))return t;n++;return (Math.round(v/r*100)/100).toLocaleString('en-US',{maximumFractionDigits:2})+' $';}).replace(/جنيه مصري|جنيه|ج\.م|EGP|ج(?=\s|$)/gi,'');
+    var pc=/open\s*=\s*(?:1|true|yes)/i.test(tail)?10000:100,n=0,out=lat(right).replace(/([0-9][0-9,]*(?:\.[0-9]+)?)(?=\s*(?:جنيه مصري|جنيه|ج\.م|EGP|ج)?(?:\s|$|بدل))/gi,function(t){var v=Number(t.replace(/,/g,''));if(!isFinite(v))return t;n++;return (Math.round(v/r*pc)/pc).toLocaleString('en-US',{maximumFractionDigits:pc===10000?4:2})+' USD';}).replace(/جنيه مصري|جنيه|ج\.م|EGP|ج(?=\s|$)/gi,'');
     if(!n)return {ok:false,why:'مفيش سعر مفهوم بعد علامة ='};
     return {ok:true,line:left+' = '+out.replace(/\s+/g,' ').trim()+(tail?' '+tail:''),un:/غير\s*(?:متوفر|متاح)/.test(tail)};
   }
@@ -5191,7 +5202,7 @@ fillSettings();hint();
       if(!r){pre.innerHTML='<div class="bad">اكتب سعر الدولار في إعدادات المحفظة أولاً.</div>';sum.textContent='';return;}
       if(!eg.value.trim()){pre.innerHTML='<span style="color:#64748b">اكتب الأسعار بالجنيه وهتظهر هنا بالدولار فوراً.</span>';sum.textContent='سعر الدولار: '+r+' ج';return;}
       var b=build(eg.value,r);pre.innerHTML=b.html;
-      sum.innerHTML='سعر الدولار المستخدم: <b>'+r+' ج</b> • باقات متحوّلة: <b>'+b.cnt+'</b>'+(b.un?' • غير متوفر: '+b.un:'')+(b.bad?' • <b style="color:#dc2626">أسطر محتاجة مراجعة: '+b.bad+'</b>':'')+'<br>الموقع بيحوّل تلقائياً بنفس السعر لو خيار «حوّل تلقائياً» مفعّل — والمربع اليدوي بيغلب التلقائي لو اتكتب فيه سعر للباقة.';
+      sum.innerHTML='سعر الدولار المستخدم: <b>'+r+' ج</b> • باقات متحوّلة: <b>'+b.cnt+'</b>'+(b.un?' • غير متوفر: '+b.un:'')+(b.bad?' • <b style="color:#dc2626">أسطر محتاجة مراجعة: '+b.bad+'</b>':'')+'<br>'+(window.mzUsdForceOn!==false?'✅ التحويل التلقائي العام شغال: الموقع هيعرض الأسعار دي بالدولار (USD) تلقائياً، ومربع الدولار اليدوي متجاهَل.':'⚠️ التحويل العام متوقف: الموقع يتبع مفتاح «حوّل تلقائياً» لهذه القائمة والمربع اليدوي بيغلب التلقائي.')+'';
     }
     eg.addEventListener('input',function(){refresh(true);});
     box.addEventListener('click',function(e){
@@ -5206,7 +5217,18 @@ fillSettings();hint();
     refresh(true);box._refresh=refresh;
     setInterval(function(){if(document.body.contains(box))refresh(false);},800);
   }
+  function autoPh(){
+    var r=rate();
+    document.querySelectorAll('input[data-k="price"]').forEach(function(pi){
+      var ui=pi.parentNode&&pi.parentNode.querySelector('input[data-k="usd"]');if(!ui)return;
+      if(ui.dataset.ph0===undefined)ui.dataset.ph0=ui.placeholder||'';
+      var m=lat(pi.value).replace(/,/g,'').match(/[0-9]+(?:\.[0-9]+)?/);
+      ui.placeholder=(r&&m)?('تلقائي ≈ '+(Math.round(Number(m[0])/r*100)/100)+' USD'):ui.dataset.ph0;
+    });
+    document.querySelectorAll('.wusd [data-a="fill"]').forEach(function(b){b.style.display=window.mzUsdForceOn!==false?'none':'';});
+  }
   function scan(){
+    autoPh();
     attach(document.getElementById('gIdPrices'),document.getElementById('gIdPricesUsd'));
     attach(document.getElementById('gAccPrices'),document.getElementById('gAccPricesUsd'));
     document.querySelectorAll('#customMethodsContainer .custom-method-item').forEach(function(it){attach(it.querySelector('.cm-prices'),it.querySelector('.cm-prices-usd'));});
