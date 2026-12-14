@@ -873,7 +873,22 @@
                     <button class="btn-small btn-green" onclick="addCustomMethodUI()" style="width: 100%; padding: 12px; margin-top:10px;"><i class="fas fa-plus"></i> إضافة طريقة شحن جديدة</button>
                 </div>
 
-                <button class="action-btn" id="saveGameBtn" onclick="handleSaveGame()"><i class="fas fa-cloud-upload-alt"></i> حفظ المنتج في السيستم</button>
+                <div class="mzpa" style="border:2px dashed #7b4dff;border-radius:14px;padding:12px;margin:14px 0">
+<label style="font-weight:800"><input type="checkbox" id="gPromoOn" style="width:auto"> 📣 تفعيل «باقات الترويج» للمنتج ده</label>
+<input type="text" id="gPromoTitle" placeholder="عنوان القسم (مثال: باقات ترويج تيك توك)">
+<div id="gPromoList"></div>
+<button type="button" class="btn-small btn-green" onclick="mzPromoAdd()" style="width:100%;padding:12px">+ إضافة باقة</button>
+</div>
+<script>
+function mzPromoAdd(p){p=p||{};var d=document.createElement('div');d.className='mzp-row';d.style.cssText='border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin:10px 0';
+d.innerHTML='<input data-k="name" placeholder="اسم الباقة (مثال: الباقة الذهبية)"><input data-k="price" placeholder="السعر (مثال: 150 جنيه)"><input data-k="badge" placeholder="علامة مميزة - اختياري (الأكثر طلباً)"><textarea data-k="features" rows="4" placeholder="تفاصيل الباقة، كل تفصيلة في سطر:\n10,000 مشاهدة\n1,000 لايك\n200 متابع"></textarea><textarea data-k="method" rows="3" placeholder="طريقة الترويج والملاحظات"></textarea><button type="button" class="btn-small" style="background:#dc2626;color:#fff" onclick="this.parentNode.remove()">حذف الباقة</button>';
+d.querySelectorAll('[data-k]').forEach(function(e){e.value=p[e.dataset.k]||'';});document.getElementById('gPromoList').appendChild(d);}
+function mzPromoRead(){var items=[].map.call(document.querySelectorAll('#gPromoList .mzp-row'),function(r){var o={};r.querySelectorAll('[data-k]').forEach(function(e){o[e.dataset.k]=e.value.trim();});return o;}).filter(function(o){return o.name;});
+return {on:document.getElementById('gPromoOn').checked,title:document.getElementById('gPromoTitle').value.trim(),items:items};}
+function mzPromoFill(p){p=p||{};document.getElementById('gPromoOn').checked=!!p.on;document.getElementById('gPromoTitle').value=p.title||'';document.getElementById('gPromoList').innerHTML='';Object.values(p.items||{}).forEach(mzPromoAdd);}
+</script>
+
+<button class="action-btn" id="saveGameBtn" onclick="handleSaveGame()"><i class="fas fa-cloud-upload-alt"></i> حفظ المنتج في السيستم</button>
                 <button class="action-btn btn-yellow" id="cancelEditBtn" onclick="cancelEdit()" style="display:none; margin-top:10px; color:#000;"><i class="fas fa-times"></i> إلغاء التعديل</button>
             </div>
             
@@ -1812,6 +1827,7 @@
                     usd_rate:(function(){const r=Number(document.getElementById('gUsdRate').value);return Number.isFinite(r)&&r>0?Math.round(r*10000)/10000:null;})(),
                     id_prices_usd:document.getElementById('gIdPricesUsd').value,
                     account_prices_usd:document.getElementById('gAccPricesUsd').value,
+promo:mzPromoRead(),
                     custom_methods
                 };
 
@@ -1841,7 +1857,8 @@
             editingGameId = id;
             const g = globalGames[id];
 
-            document.getElementById('gName').value = g.name || '';
+            mzPromoFill(g.promo);
+document.getElementById('gName').value = g.name || '';
             document.getElementById('gCategory').value = g.categoryId || '';
             document.getElementById('gKind').value = g.kind || 'prices';
             document.getElementById('gExternalUrl').value = g.external_url || '';
@@ -1875,7 +1892,8 @@
         }
 
         function cancelEdit() {
-            editingGameId = null;
+            mzPromoFill(null);
+editingGameId = null;
             document.getElementById('gCategory').value = '';
             document.getElementById('gIdAutoUsd').checked = true;
             document.getElementById('gAccAutoUsd').checked = true;
