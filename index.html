@@ -4057,6 +4057,8 @@ function guess(s){var t=((s.category||'')+' '+(s.name||'')).toLowerCase(),P=cat.
 function ok(){return typeof isAdminReady==='function'&&isAdminReady();}
 function dbErr(e){return typeof dbErrorMessage==='function'?dbErrorMessage(e):(e&&e.message)||'خطأ';}
 function money(n){return (Math.round(Number(n)*100)/100).toFixed(2);}
+function sigOf(c,f,m){return [c,f,m].map(function(x){return String(Number(x));}).join('|');}
+function impliedMargin(price,cost){if(!(cost>0)||!(price>0))return null;var m=Math.round((price/(cost*fxRate)-1)*10000)/100;return m>=0?m:null;}
 
 /* ---------------- الواجهة ---------------- */
 var nav=document.querySelector('.admin-nav');
@@ -4074,6 +4076,13 @@ tab.innerHTML='<style>#tab-smm .sm-row{display:flex;gap:8px;flex-wrap:wrap;align
  '<div class="form-group"><label>إعلان يظهر أعلى صفحة التزويد (اختياري):</label><input type="text" id="smmAdNotice" placeholder="مثال: عروض خاصة لفترة محدودة 🔥"></div>'+
  '<div class="sm-row" style="margin-top:12px"><button type="button" class="btn-small" style="background:#10b981" data-act="saveApi"><i class="fas fa-save"></i> حفظ الإعدادات</button><button type="button" class="btn-small" style="background:#0284c7" data-act="test"><i class="fas fa-vial"></i> اختبار الاتصال والرصيد</button></div>'+
  '<div id="smmAdStatus" style="margin-top:12px;font-size:.88rem;line-height:1.8;overflow-wrap:anywhere"></div></div>'+
+'<div class="form-section" style="border-top:4px solid #f59e0b"><h3><i class="fas fa-arrows-rotate" style="color:#f59e0b"></i> التحديث التلقائي مع المزود (الأسعار + الأرباح + الطلبات)</h3>'+
+ '<p class="sm-sub">لما المزود يغيّر سعر أي خدمة، يتحدث سعرك تلقائياً بنفس نسبة الربح المحفوظة لكل خدمة (وبسعر الدولار الحالي). كذلك تتحدث الحدود (أقل/أقصى كمية) وخاصية التعويض/الإلغاء، والخدمة لا تتوقف أبداً (تُخفى فقط لو المزود حذفها نهائياً وترجع تلقائياً لو رجعت).</p>'+
+ '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="smmPsEnabled" checked> تفعيل تحديث الأسعار تلقائياً</label>'+
+ '<div class="sm-row"><div class="form-group"><label>كل كام دقيقة (2 - 1440):</label><input type="number" id="smmPsInterval" min="2" max="1440" value="10"></div><div class="form-group"><label>نسبة الربح الافتراضية % (للخدمات الجديدة بدون نسبة):</label><input type="number" id="smmPsMargin" min="0" value="30"></div></div>'+
+ '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="smmOsEnabled" checked> تحديث حالات الطلبات من السيرفر أول بأول (حتى لو العميل مش فاتح الموقع) وردّ المتبقي تلقائياً</label>'+
+ '<div class="sm-row" style="margin-top:8px"><button type="button" class="btn-small" style="background:#f59e0b" data-act="saveSync"><i class="fas fa-save"></i> حفظ إعدادات التحديث</button><button type="button" class="btn-small" style="background:#10b981" data-act="syncNow"><i class="fas fa-rotate"></i> تحديث الأسعار الآن</button><button type="button" class="btn-small" style="background:#64748b" data-act="backfill"><i class="fas fa-list-check"></i> فهرسة الطلبات الجارية</button></div>'+
+ '<div id="smmSyncStatus" style="margin-top:12px;font-size:.85rem;line-height:1.9;overflow-wrap:anywhere"></div></div>'+
 '<div class="form-section" style="border-top:4px solid #0ea5e9"><h3><i class="fas fa-hourglass-half" style="color:#0ea5e9"></i> شاشة تحميل صفحة التزويد</h3>'+
  '<p class="sm-sub">تظهر للزائر لحظة دخوله صفحة سيرفر التزويد: صورة كبيرة في المنتصف + عبارة «جاري تحميل الصفحة» + كلام يُكتب حرفًا حرفًا. تعمل تلقائيًا مع الوضع الليلي والنهاري.</p>'+
  '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="smmLdEnabled" checked> تفعيل شاشة التحميل</label>'+
@@ -4110,7 +4119,19 @@ tab.innerHTML='<style>#tab-smm .sm-row{display:flex;gap:8px;flex-wrap:wrap;align
 if(host)host.insertBefore(tab,host.firstChild);
 
 /* ---------------- بيانات ---------------- */
-db.ref('settings/smmApi').on('value',function(s){api=s.val()||{};if($('smmAdEnabled'))$('smmAdEnabled').checked=api.enabled===true;if($('smmAdWorker')&&document.activeElement!==$('smmAdWorker'))$('smmAdWorker').value=api.workerUrl||'';});
+var lastSyncAt=0;
+function renderSyncStatus(d){
+  var e=$('smmSyncStatus');if(!e)return;d=d||{};if(!d.at){e.innerHTML='<span class="sm-sub">لم تتم أي مزامنة بعد.</span>';return;}lastSyncAt=Number(d.at)||0;
+  var h=d.ok===false?'<span style="color:#dc2626">آخر مزامنة فشلت: '+esc(d.error||'')+'</span>':'<b style="color:#047857">آخر مزامنة ناجحة</b>';
+  h+=' — '+esc(new Date(d.at).toLocaleString('ar-EG'));
+  if(d.ok!==false)h+='<br>راجعت '+N(d.checked||0)+' خدمة · غلا '+N(d.priceUp||0)+' · رخص '+N(d.priceDown||0)+' · حدود اتغيرت '+N(d.limits||0)+' · اختفت من المزود '+N(d.missing||0)+(d.disabled?' · أُخفيت '+N(d.disabled):'')+(d.enabled?' · رجعت '+N(d.enabled):'')+' · سعر الدولار '+esc(d.fx||'')+' · الربح الافتراضي '+esc(d.defaultMargin||'')+'%';
+  var ch=(d.changes||[]).filter(function(c){return c.type==='price';});
+  if(ch.length)h+='<br><details><summary style="cursor:pointer;color:#0284c7">آخر تغييرات الأسعار ('+ch.length+')</summary>'+ch.slice(0,30).map(function(c){return '<div>'+esc(c.name)+': '+esc(c.oldPrice)+' ← <b>'+esc(c.newPrice)+'</b> جنيه (تكلفة '+esc(c.newCost)+'$)</div>';}).join('')+'</details>';
+  var bc=d.belowCost;if(bc&&bc.length)h+='<br><span style="color:#dc2626">⚠️ '+bc.length+' خدمة سعر بيعها أقل من تكلفتك (راجعها): '+bc.slice(0,5).map(function(c){return esc(c.name);}).join('، ')+'</span>';
+  e.innerHTML=h;
+}
+db.ref('smm_admin/sync').on('value',function(s){renderSyncStatus(s.val());});
+db.ref('settings/smmApi').on('value',function(s){api=s.val()||{};var ps=api.priceSync||{};if($('smmPsEnabled')){$('smmPsEnabled').checked=ps.enabled!==false;$('smmOsEnabled').checked=api.orderSync!==false;if(document.activeElement!==$('smmPsInterval'))$('smmPsInterval').value=ps.intervalMin||10;if(document.activeElement!==$('smmPsMargin'))$('smmPsMargin').value=(ps.defaultMarginPct!=null?ps.defaultMarginPct:30);}if($('smmAdEnabled'))$('smmAdEnabled').checked=api.enabled===true;if($('smmAdWorker')&&document.activeElement!==$('smmAdWorker'))$('smmAdWorker').value=api.workerUrl||'';});
 db.ref('settings/smmCatalog').on('value',function(s){cat=s.val()||{};['smmAdTitle:title','smmAdSub:subtitle','smmAdNotice:notice'].forEach(function(p){var a=p.split(':'),e=$(a[0]);if(e&&document.activeElement!==e)e.value=cat[a[1]]||'';});renderPresets();renderPlatforms();renderServices();renderProvider();});
 db.ref('wallet_settings/usdToEgp').on('value',function(s){var n=Number(s.val());if(Number.isFinite(n)&&n>0)fxRate=n;});
 window.smmAdminOpen=function(){renderPresets();};
@@ -4132,7 +4153,7 @@ async function saveApi(){
   if(!ok())return alert('يجب تسجيل الدخول بحساب الإدارة.');
   var url=workerUrl();if(url&&!/^https:\/\//i.test(url))return alert('رابط الـ Worker يجب أن يبدأ بـ https://');
   try{
-    await db.ref('settings/smmApi').set({enabled:$('smmAdEnabled').checked,workerUrl:url,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+    await db.ref('settings/smmApi').update({enabled:$('smmAdEnabled').checked,workerUrl:url,updatedAt:firebase.database.ServerValue.TIMESTAMP});
     await db.ref('settings/smmCatalog').update({title:String($('smmAdTitle').value||'').trim().slice(0,60),subtitle:String($('smmAdSub').value||'').trim().slice(0,140),notice:String($('smmAdNotice').value||'').trim().slice(0,200)});
     say('تم حفظ الإعدادات.',true);
   }catch(e){say('تعذر الحفظ: '+dbErr(e),false);}
@@ -4190,7 +4211,7 @@ function renderServices(){
   var q=String(($('smmStSearch')||{}).value||'').toLowerCase().trim(),pf=($('smmStPlat')||{}).value||'';
   var keys=Object.keys(s).filter(function(k){var x=s[k];return (!pf||x.platform===pf)&&(!q||[x.name,x.desc,x.providerServiceId].some(function(v){return String(v||'').toLowerCase().indexOf(q)>-1;}));}).sort(function(a,b){return String(s[a].platform).localeCompare(String(s[b].platform))||((s[a].order||999)-(s[b].order||999));});
   box.innerHTML=(keys.length?'<div class="sm-sub" style="margin-bottom:8px">'+keys.length+' خدمة</div>':'')+(keys.length?keys.map(function(k){var x=s[k],pl=(p[x.platform]||{}).name||'—',c=costOf(x),pr=Number(x.pricePer1000Egp),profit=c>0?pr-c*fxRate:null;
-    return '<div class="sm-card"><div style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-sel="'+esc(k)+'" '+(sel[k]?'checked':'')+' style="margin-top:6px;flex:0 0 20px;width:20px;height:20px"><div style="min-width:0;flex:1"><strong>'+esc(x.name)+'</strong>'+(x.badge?' <span class="sm-chip y">'+esc(x.badge)+'</span>':'')+'<div class="sm-sub">'+esc(pl)+' · مزود #<span dir="ltr">'+esc(x.providerServiceId)+'</span> · '+esc(x.type||'Default')+'<br>سعر البيع/1000: <b>'+esc(x.pricePer1000Egp)+' جنيه</b>'+(profit!=null?' · ربحك: <b style="color:'+(profit>=0?'#047857':'#dc2626')+'">'+money(profit)+'</b>':'')+' · من '+esc(x.min)+' إلى '+esc(x.max)+'<br>'+(x.enabled===false?'<span class="sm-chip r">مخفية</span> ':'<span class="sm-chip g">ظاهرة</span> ')+(x.refill?'<span class="sm-chip b">تعويض</span> ':'')+(x.cancel?'<span class="sm-chip b">إلغاء</span> ':'')+'</div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn-small" style="background:#0284c7;padding:7px 11px" data-act="editSvc" data-k="'+esc(k)+'">تعديل</button><button class="btn-small" style="background:#f59e0b;padding:7px 11px" data-act="togSvc" data-k="'+esc(k)+'">'+(x.enabled===false?'تفعيل':'إخفاء')+'</button><button class="btn-small" style="background:#dc2626;padding:7px 11px" data-act="delSvc" data-k="'+esc(k)+'">حذف</button></div></div>';}).join(''):'<div class="request-empty">لا توجد خدمات. أضف من قائمة المزود بالأسفل.</div>');
+    return '<div class="sm-card"><div style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-sel="'+esc(k)+'" '+(sel[k]?'checked':'')+' style="margin-top:6px;flex:0 0 20px;width:20px;height:20px"><div style="min-width:0;flex:1"><strong>'+esc(x.name)+'</strong>'+(x.badge?' <span class="sm-chip y">'+esc(x.badge)+'</span>':'')+'<div class="sm-sub">'+esc(pl)+' · مزود #<span dir="ltr">'+esc(x.providerServiceId)+'</span> · '+esc(x.type||'Default')+'<br>سعر البيع/1000: <b>'+esc(x.pricePer1000Egp)+' جنيه</b>'+(profit!=null?' · ربحك: <b style="color:'+(profit>=0?'#047857':'#dc2626')+'">'+money(profit)+'</b>':'')+' · من '+esc(x.min)+' إلى '+esc(x.max)+'<br>'+(x.enabled===false?'<span class="sm-chip r">مخفية</span> ':'<span class="sm-chip g">ظاهرة</span> ')+(x.refill?'<span class="sm-chip b">تعويض'+(x.refillDays>0?' '+x.refillDays+' يوم':(x.refillDays<0?' مدى الحياة':''))+'</span> ':'')+(x.autoPrice===false?'<span class="sm-chip y">سعر ثابت</span> ':'')+(x.marginPct!=null?'<span class="sm-chip">ربح '+x.marginPct+'%</span> ':'')+(x.autoDisabled?'<span class="sm-chip r">أُخفيت: المزود حذفها</span> ':'')+(x.cancel?'<span class="sm-chip b">إلغاء</span> ':'')+'</div></div></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn-small" style="background:#0284c7;padding:7px 11px" data-act="editSvc" data-k="'+esc(k)+'">تعديل</button><button class="btn-small" style="background:#f59e0b;padding:7px 11px" data-act="togSvc" data-k="'+esc(k)+'">'+(x.enabled===false?'تفعيل':'إخفاء')+'</button><button class="btn-small" style="background:#dc2626;padding:7px 11px" data-act="delSvc" data-k="'+esc(k)+'">حذف</button></div></div>';}).join(''):'<div class="request-empty">لا توجد خدمات. أضف من قائمة المزود بالأسفل.</div>');
 }
 function openServiceForm(d){
   var f=$('smmAdSvcForm');var cost=d.cost>0?d.cost:0;
@@ -4207,6 +4228,7 @@ function openServiceForm(d){
    '<div class="form-group"><label>الترتيب:</label><input type="number" id="smmSfOrder" value="'+esc(d.order||1)+'"></div>'+
    '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="smmSfRefill" '+(d.refill?'checked':'')+'> يدعم إعادة التعويض</label>'+
    '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="smmSfCancel" '+(d.cancel?'checked':'')+'> يدعم الإلغاء</label>'+
+   '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="smmSfAuto" '+(d.autoPrice!==false?'checked':'')+'> تحديث السعر تلقائياً لما يتغير سعر المزود (بنفس نسبة ربحك)</label>'+
    '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="smmSfEnabled" '+(d.enabled!==false?'checked':'')+'> ظاهرة للعملاء</label>'+
    '<div class="sm-row" style="margin-top:10px"><button class="btn-small" style="background:#10b981;flex:2" data-act="saveSvc"><i class="fas fa-save"></i> حفظ الخدمة</button><button class="btn-small" style="background:#64748b" data-act="closeForm">إلغاء</button></div></div>';
   platOptions($('smmSfPlatform'),'— اختر المنصة —',d.platform||'');calcProfit();f.scrollIntoView({behavior:'smooth',block:'center'});
@@ -4218,10 +4240,14 @@ async function saveSvc(){
   if(!plat)return alert('اختر المنصة.');if(!name)return alert('اكتب اسم الخدمة.');if(!(price>0))return alert('اكتب سعر بيع صحيح.');if(!(min>0)||!(max>=min))return alert('تأكد من أقل وأقصى كمية.');
   var cost=Number($('smmSfCost').value);if(cost>0&&price<cost*fxRate&&!confirm('سعر البيع أقل من تكلفتك (خسارة). هل تريد الحفظ؟'))return;
   var key='s'+String(pid).replace(/[^A-Za-z0-9_-]/g,'');
-  var data={providerServiceId:String(pid),platform:plat,name:name.slice(0,120),desc:String($('smmSfDesc').value||'').trim().slice(0,200),pricePer1000Egp:Math.round(price*100)/100,costUsdPer1000:cost>0?cost:null,min:min,max:max,type:$('smmSfType').value||'Default',badge:String($('smmSfBadge').value||'').trim().slice(0,24),speed:String($('smmSfSpeed').value||'').trim().slice(0,40),guarantee:String($('smmSfGuar').value||'').trim().slice(0,40),quickQty:String($('smmSfQuick').value||'').replace(/[^0-9,\s]/g,'').trim(),refill:$('smmSfRefill').checked,cancel:$('smmSfCancel').checked,enabled:$('smmSfEnabled').checked,order:Number($('smmSfOrder').value)||1,updatedAt:firebase.database.ServerValue.TIMESTAMP};
+  var data={providerServiceId:String(pid),platform:plat,name:name.slice(0,120),desc:String($('smmSfDesc').value||'').trim().slice(0,200),pricePer1000Egp:Math.round(price*100)/100,costUsdPer1000:cost>0?cost:null,min:min,max:max,type:$('smmSfType').value||'Default',badge:String($('smmSfBadge').value||'').trim().slice(0,24),speed:String($('smmSfSpeed').value||'').trim().slice(0,40),guarantee:String($('smmSfGuar').value||'').trim().slice(0,40),quickQty:String($('smmSfQuick').value||'').replace(/[^0-9,\s]/g,'').trim(),refill:$('smmSfRefill').checked,cancel:$('smmSfCancel').checked,enabled:$('smmSfEnabled').checked,autoPrice:$('smmSfAuto').checked,order:Number($('smmSfOrder').value)||1,updatedAt:firebase.database.ServerValue.TIMESTAMP};
+  var oldS=(cat.services||{})[key]||{},im=impliedMargin(Math.round(price*100)/100,cost);
+  data.marginPct=im!=null?im:(oldS.marginPct!=null?oldS.marginPct:null);
+  data.priceSig=(cost>0&&data.marginPct!=null)?sigOf(cost,fxRate,data.marginPct):null;
+  ['refillDays','providerMiss','autoDisabled','syncedAt'].forEach(function(f){if(oldS[f]!==undefined)data[f]=oldS[f];});
   try{await db.ref('settings/smmCatalog/services/'+key).set(data);$('smmAdSvcForm').innerHTML='';alert('تم حفظ الخدمة.');}catch(e){alert('تعذر الحفظ: '+dbErr(e));}
 }
-function editSvc(k){var x=(cat.services||{})[k];if(!x)return;openServiceForm({isNew:false,providerServiceId:x.providerServiceId,type:x.type,platform:x.platform,name:x.name,desc:x.desc,price:x.pricePer1000Egp,min:x.min,max:x.max,order:x.order,refill:x.refill,cancel:x.cancel,enabled:x.enabled,badge:x.badge,speed:x.speed,guarantee:x.guarantee,quickQty:x.quickQty,cost:costOf(x)});}
+function editSvc(k){var x=(cat.services||{})[k];if(!x)return;openServiceForm({isNew:false,providerServiceId:x.providerServiceId,type:x.type,platform:x.platform,name:x.name,desc:x.desc,price:x.pricePer1000Egp,min:x.min,max:x.max,order:x.order,refill:x.refill,cancel:x.cancel,enabled:x.enabled,autoPrice:x.autoPrice,badge:x.badge,speed:x.speed,guarantee:x.guarantee,quickQty:x.quickQty,cost:costOf(x)});}
 function selKeys(){return Object.keys(sel).filter(function(k){return sel[k]&&(cat.services||{})[k];});}
 async function bulk(kind){
   if(!ok())return alert('يجب تسجيل الدخول بحساب الإدارة.');
@@ -4230,7 +4256,7 @@ async function bulk(kind){
   if(kind==='del'){if(!confirm('حذف '+ks.length+' خدمة من المتجر؟'))return;ks.forEach(function(k){u['services/'+k]=null;});}
   else if(kind==='on'||kind==='off'){ks.forEach(function(k){u['services/'+k+'/enabled']=kind==='on';});}
   else if(kind==='move'){var pl=$('smmBulkPlat').value;if(!pl)return alert('اختر المنصة من القائمة أولاً.');ks.forEach(function(k){u['services/'+k+'/platform']=pl;});}
-  else if(kind==='margin'){var m=Number($('smmBulkMargin').value);if(!(m>=0))return alert('اكتب نسبة ربح صحيحة.');ks.forEach(function(k){var c=costOf(cat.services[k]);if(c>0){u['services/'+k+'/pricePer1000Egp']=Math.ceil(c*fxRate*(1+m/100)*100)/100;u['services/'+k+'/costUsdPer1000']=c;}else skipped++;});if(!Object.keys(u).length)return alert('لا توجد تكلفة محفوظة لهذه الخدمات. اضغط «جلب الخدمات من المزود» أولاً ثم أعد المحاولة.');if(!confirm('تعديل أسعار '+(ks.length-skipped)+' خدمة بنسبة ربح '+m+'%؟'+(skipped?'\n(تم تخطي '+skipped+' بدون تكلفة)':'')))return;}
+  else if(kind==='margin'){var m=Number($('smmBulkMargin').value);if(!(m>=0))return alert('اكتب نسبة ربح صحيحة.');ks.forEach(function(k){var c=costOf(cat.services[k]);if(c>0){u['services/'+k+'/pricePer1000Egp']=Math.ceil(c*fxRate*(1+m/100)*100)/100;u['services/'+k+'/costUsdPer1000']=c;u['services/'+k+'/marginPct']=m;u['services/'+k+'/priceSig']=sigOf(c,fxRate,m);}else skipped++;});if(!Object.keys(u).length)return alert('لا توجد تكلفة محفوظة لهذه الخدمات. اضغط «جلب الخدمات من المزود» أولاً ثم أعد المحاولة.');if(!confirm('تعديل أسعار '+(ks.length-skipped)+' خدمة بنسبة ربح '+m+'%؟'+(skipped?'\n(تم تخطي '+skipped+' بدون تكلفة)':'')))return;}
   try{await db.ref('settings/smmCatalog').update(u);if(kind==='del')sel={};alert('تم التنفيذ.');}catch(e){alert('تعذر التنفيذ: '+dbErr(e));}
 }
 
@@ -4276,7 +4302,7 @@ async function bulkAdd(){
     var key='s'+String(id).replace(/[^A-Za-z0-9_-]/g,'');if((cat.services||{})[key])return;
     var pl=fixed||guess(s);if(!fixed)ensurePlatform(pl,u);
     var cost=Number(s.rate)||0;
-    u['services/'+key]={providerServiceId:String(s.service),platform:pl,name:String(s.name).slice(0,120),desc:'',pricePer1000Egp:Math.ceil(cost*fxRate*(1+m/100)*100)/100,costUsdPer1000:cost>0?cost:null,min:Number(s.min),max:Number(s.max),type:s.type||'Default',badge:'',speed:'',guarantee:'',quickQty:'',refill:!!s.refill,cancel:!!s.cancel,enabled:true,order:++order,updatedAt:firebase.database.ServerValue.TIMESTAMP};n++;
+    u['services/'+key]={providerServiceId:String(s.service),platform:pl,name:String(s.name).slice(0,120),desc:'',pricePer1000Egp:Math.ceil(cost*fxRate*(1+m/100)*100)/100,costUsdPer1000:cost>0?cost:null,marginPct:m,priceSig:cost>0?sigOf(cost,fxRate,m):null,min:Number(s.min),max:Number(s.max),type:s.type||'Default',badge:'',speed:'',guarantee:'',quickQty:'',refill:!!s.refill,cancel:!!s.cancel,enabled:true,order:++order,updatedAt:firebase.database.ServerValue.TIMESTAMP};n++;
   });
   if(!n)return alert('كل الخدمات المحددة مضافة بالفعل.');
   try{await db.ref('settings/smmCatalog').update(u);provSel={};alert('تمت إضافة '+n+' خدمة ✅\nراجعها من «خدمات المتجر» وعدّل الأسماء والأسعار كما تريد.');}catch(e){alert('تعذر الإضافة: '+dbErr(e));}
@@ -4318,7 +4344,7 @@ async function ordLiveRefresh(){
   var act=ordersData.filter(function(o){return o.providerOrderId&&!o.smmFinal;}).slice(0,50);if(!act.length)return alert('لا توجد طلبات قيد التنفيذ للتحديث.');
   $('smmOrdStats').textContent='جاري التحديث من المزود…';
   try{
-    var d=await call({action:'smm_status',items:act.map(function(o){return {uid:o._uid,key:o._key};})}),T=firebase.database.ServerValue.TIMESTAMP,n=0;if(!d||!d.results)throw new Error('لم تصل بيانات تتبع صالحة من المزود.');
+    var d=await call({action:'smm_status',items:act.map(function(o){return {uid:o._uid,key:o._key,pid:o.providerOrderId};})}),T=firebase.database.ServerValue.TIMESTAMP,n=0;if(!d||!d.results)throw new Error('لم تصل بيانات تتبع صالحة من المزود.');
     for(var i=0;i<act.length;i++){
       var o=act[i],r=d.results[o._key];if(!r||r.error||!r.state)continue;
       var qty=Number(o.smmQuantity)||0,rem=r.remains!==''&&r.remains!=null?Number(r.remains):null,st=r.start_count!==''&&r.start_count!=null?Number(r.start_count):null,charged=Number(o.chargedAmountEgp)||0;
@@ -4377,8 +4403,40 @@ async function saveLoader(){
   }catch(e){ldSay('تعذر الحفظ: '+dbErr(e),false);}
 }
 
+/* ---------------- التحديث التلقائي مع المزود ---------------- */
+async function saveSync(){
+  if(!ok())return alert('يجب تسجيل الدخول بحساب الإدارة.');
+  var iv=Math.min(1440,Math.max(2,Math.round(Number($('smmPsInterval').value)||10))),mg=Number($('smmPsMargin').value);if(!(mg>=0))mg=30;
+  try{await db.ref('settings/smmApi').update({priceSync:{enabled:$('smmPsEnabled').checked,intervalMin:iv,defaultMarginPct:mg},orderSync:$('smmOsEnabled').checked});alert('تم حفظ إعدادات التحديث ✅');}catch(e){alert('تعذر الحفظ: '+dbErr(e));}
+}
+var syncBusy=false;
+async function syncNow(silent){
+  if(!ok()){if(silent!==true)alert('يجب تسجيل الدخول بحساب الإدارة.');return;}
+  if(syncBusy)return;syncBusy=true;var st=$('smmSyncStatus');if(st&&silent!==true)st.textContent='جاري المزامنة مع المزود…';
+  try{
+    var d=await call({action:'smm_sync'});
+    if(d.applied===false&&d.updates){
+      var u=d.updates,ks=Object.keys(u);for(var i=0;i<ks.length;i+=300){var part={};ks.slice(i,i+300).forEach(function(k){part[k]=u[k];});await db.ref('settings/smmCatalog').update(part);}
+      await db.ref('smm_admin/sync').set(Object.assign({},d.summary,{changes:(d.changes||[]).slice(0,60),belowCost:d.belowCost||[]}));
+    }
+    if(silent!==true)alert('تمت المزامنة ✅');
+  }catch(e){if(silent!==true){if(st)st.textContent='';alert('فشلت المزامنة: '+e.message);}}
+  finally{syncBusy=false;}
+}
+async function backfill(){
+  if(!ok())return alert('يجب تسجيل الدخول بحساب الإدارة.');
+  try{var d=await call({action:'smm_backfill'});alert('تمت فهرسة '+d.indexed+' طلب جارٍ للتحديث التلقائي من السيرفر ✅');}catch(e){alert('تعذرت الفهرسة: '+e.message);}
+}
+/* لو الـ Worker مفيهوش Service Account: لوحة التحكم نفسها تزامن الأسعار طالما مفتوحة */
+setInterval(function(){
+  try{if(document.visibilityState!=='visible'||!ok()||!/^https:\/\//i.test(String(api.workerUrl||''))||api.enabled!==true)return;
+    var ps=api.priceSync||{};if(ps.enabled===false)return;var iv=Math.max(2,Number(ps.intervalMin)||10)*60000;
+    if(Date.now()-lastSyncAt>iv+120000)syncNow(true);}catch(_){}
+},60000);
+
 /* ---------------- الأحداث ---------------- */
 var ACT={
+  saveSync:saveSync,syncNow:function(){syncNow(false);},backfill:backfill,
   saveLoader:saveLoader,saveApi:saveApi,test:testConn,savePlat:savePlat,fetch:fetchProv,saveSvc:saveSvc,ordLoad:ordLoad,ordLive:ordLiveRefresh,bulkAdd:bulkAdd,
   clearIcon:function(){$('smmPlIcon').value='';$('smmPlFile').value='';setIconPrev('');},
   preset:function(b){var k=b.dataset.k,P=PRESETS[k];$('smmPlKey').value=k;$('smmPlName').value=P[0];$('smmPlColor').value=P[1];$('smmPlOrder').value=P[2];},
@@ -4404,7 +4462,7 @@ var ACT={
     if(!confirm('تم العثور على '+list.length+' خدمة عند المزود للمنصة «'+(x.name||k)+'».\nإضافتها للمتجر بأسعار المزود + ربح '+m+'% (من خانة نسبة الربح في قسم خدمات المزود)؟'))return;
     var u={},order=Object.keys(cat.services||{}).length;
     list.forEach(function(sv){var key='s'+String(sv.service).replace(/[^A-Za-z0-9_-]/g,'');if((cat.services||{})[key])return;var cost=Number(sv.rate)||0;
-      u['services/'+key]={providerServiceId:String(sv.service),platform:k,name:String(sv.name).slice(0,120),desc:'',pricePer1000Egp:Math.ceil(cost*fxRate*(1+m/100)*100)/100,costUsdPer1000:cost>0?cost:null,min:Number(sv.min),max:Number(sv.max),type:sv.type||'Default',badge:'',speed:'',guarantee:'',quickQty:'',refill:!!sv.refill,cancel:!!sv.cancel,enabled:true,order:++order,updatedAt:firebase.database.ServerValue.TIMESTAMP};});
+      u['services/'+key]={providerServiceId:String(sv.service),platform:k,name:String(sv.name).slice(0,120),desc:'',pricePer1000Egp:Math.ceil(cost*fxRate*(1+m/100)*100)/100,costUsdPer1000:cost>0?cost:null,marginPct:m,priceSig:cost>0?sigOf(cost,fxRate,m):null,min:Number(sv.min),max:Number(sv.max),type:sv.type||'Default',badge:'',speed:'',guarantee:'',quickQty:'',refill:!!sv.refill,cancel:!!sv.cancel,enabled:true,order:++order,updatedAt:firebase.database.ServerValue.TIMESTAMP};});
     try{await db.ref('settings/smmCatalog').update(u);alert('تمت إضافة '+Object.keys(u).length+' خدمة ✅ بأسعارها من المزود.');}catch(e){alert('تعذر الإضافة: '+dbErr(e));}
   },
   platPrice:async function(b){
@@ -4416,7 +4474,7 @@ var ACT={
     var ks=Object.keys(cat.services||{}).filter(function(q){return cat.services[q].platform===k;});
     var u={},n=0;
     ks.forEach(function(q){var pv=provider.find(function(p){return String(p.service)===String(cat.services[q].providerServiceId);});if(!pv)return;var cost=Number(pv.rate)||0;if(!(cost>0))return;
-      u['services/'+q+'/pricePer1000Egp']=Math.ceil(cost*fxRate*(1+m/100)*100)/100;u['services/'+q+'/costUsdPer1000']=cost;u['services/'+q+'/updatedAt']=firebase.database.ServerValue.TIMESTAMP;n++;});
+      u['services/'+q+'/pricePer1000Egp']=Math.ceil(cost*fxRate*(1+m/100)*100)/100;u['services/'+q+'/costUsdPer1000']=cost;u['services/'+q+'/marginPct']=m;u['services/'+q+'/priceSig']=sigOf(cost,fxRate,m);u['services/'+q+'/autoPrice']=true;u['services/'+q+'/updatedAt']=firebase.database.ServerValue.TIMESTAMP;n++;});
     if(!n)return alert('لا توجد خدمات في هذه المنصة مربوطة بالمزود لتحديث أسعارها.');
     if(!confirm('تحديث أسعار '+n+' خدمة في «'+(x.name||k)+'» حسب سعر المزود الحالي + ربح '+m+'%؟\nسيتم استبدال الأسعار التي عدّلتها يدوياً لهذه الخدمات.'))return;
     try{await db.ref('settings/smmCatalog').update(u);alert('تم تحديث أسعار '+n+' خدمة ✅');}catch(e){alert('تعذر التحديث: '+dbErr(e));}
