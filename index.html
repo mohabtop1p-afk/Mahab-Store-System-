@@ -561,6 +561,17 @@
         <!-- التبويب 1: الإعدادات العامة -->
         <div id="tab-general" class="tab-content active">
             <h2>الإعدادات الرئيسية <i class="fas fa-sliders-h" style="color:var(--primary);"></i></h2>
+            <!-- MZ-NEWYEAR CARD START -->
+            <div class="form-section">
+                <label>❄️ تصميم رأس السنة</label>
+                <p id="nyState" style="margin:6px 0 12px">جاري قراءة الحالة...</p>
+                <div class="row">
+                    <button class="action-btn" type="button" onclick="mzNySet(true)">تفعيل التصميم</button>
+                    <button class="action-btn" type="button" onclick="mzNySet(false)">إيقاف والرجوع للأصلي</button>
+                </div>
+            </div>
+            <!-- MZ-NEWYEAR CARD END -->
+
             
             <div class="form-section">
                 <label>تغيير لوجو الموقع (اختر صورة من الهاتف أو ضع رابط):</label>
@@ -5329,5 +5340,21 @@ fillSettings();hint();
   window.mzUsdTools={conv:conv,build:build,tidy:tidy};
 })();
 </script>
+<!-- MZ-NEWYEAR START -->
+<script>
+(function(){
+var st=document.getElementById('nyState'),ref=db.ref('settings/newYearTheme/enabled');
+auth.onAuthStateChanged(function(u){
+  if(!u)return;
+  ref.on('value',function(s){st.textContent=s.val()===true?'الحالة: مفعّل ✅ (ظاهر للزوار)':'الحالة: متوقف ⛔ (الموقع بشكله الأصلي)';},function(){st.textContent='تعذر قراءة الحالة';});
+});
+window.mzNySet=async function(v){
+  if(!isAdminReady()){alert('سجّل الدخول بحساب الإدارة أولاً.');return;}
+  try{await ref.set(v);alert(v?'تم تفعيل تصميم رأس السنة':'تم الإيقاف ورجع الموقع لشكله الأصلي');}
+  catch(e){alert('فشل الحفظ: '+e.message);}
+};
+})();
+</script>
+<!-- MZ-NEWYEAR END -->
 </body>
 </html>
