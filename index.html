@@ -571,6 +571,19 @@
                 </div>
             </div>
             <!-- MZ-NEWYEAR CARD END -->
+<!-- MZ-SANTA CARD START -->
+<div class="form-section">
+<label>🎅 حدث بابا نويل</label>
+<p id="snState">جاري قراءة الحالة...</p>
+<div class="row"><button class="action-btn" type="button" onclick="snOn(true)">تفعيل الحدث</button><button class="action-btn" type="button" onclick="snOn(false)">إيقاف الحدث</button></div>
+<label>الجوائز (كل سطر: الاسم | النوع free / discount / other | النسبة | المخزون | إضافي: للمجاني game/اسم الباقة، وللخصم عدد الأيام)</label>
+<textarea id="snPrizes" rows="6" placeholder="100 جوهرة | free | 5 | 20 | freefire/اسم الباقة&#10;خصم 20% | discount | 10 | | 3"></textarea>
+<button class="action-btn" type="button" onclick="snSave()">حفظ الجوائز</button>
+<button class="action-btn" type="button" onclick="snClaims()">عرض طلبات الجوائز</button>
+<div id="snList"></div>
+</div>
+<!-- MZ-SANTA CARD END -->
+
 
             
             <div class="form-section">
@@ -5356,5 +5369,26 @@ window.mzNySet=async function(v){
 })();
 </script>
 <!-- MZ-NEWYEAR END -->
+<!-- MZ-SANTA ADMIN START -->
+<script>
+(function(){
+var D=firebase.database(),ref=D.ref('settings/santaEvent'),$=function(i){return document.getElementById(i);};
+function ok(){if(isAdminReady())return true;alert('سجّل الدخول بحساب الإدارة أولاً.');return false;}
+function fail(e){alert('فشلت العملية: '+e.message);}
+firebase.auth().onAuthStateChanged(function(u){if(!u)return;ref.on('value',function(s){var c=s.val()||{};$('snState').textContent=c.enabled?'الحالة: مفعّل ✅':'الحالة: متوقف ⛔';
+ if(document.activeElement!==$('snPrizes'))$('snPrizes').value=Object.values(c.prizes||{}).map(function(p){return [p.name,p.type,p.weight,p.stock==null?'':p.stock,p.extra||''].join(' | ');}).join('\n');},fail);});
+window.snOn=function(v){if(!ok())return;ref.transaction(function(c){c=c||{};c.enabled=v;if(v&&!c.since)c.since=Date.now();return c;}).catch(fail);};
+window.snSave=function(){if(!ok())return;var o={};
+ $('snPrizes').value.split('\n').forEach(function(l){var a=l.split('|').map(function(x){return x.trim();});if(!a[0]||!(Number(a[2])>0))return;var id=a[0].replace(/[.#$\[\]\/]/g,'_');
+  o[id]={id:id,name:a[0],type:a[1]||'other',weight:Number(a[2]),stock:a[3]?Number(a[3]):null,extra:a[4]||'',value:parseInt((a[0].match(/(\d+)\s*%/)||[])[1]||0,10)};});
+ ref.child('prizes').set(o).then(function(){alert('تم حفظ الجوائز');},fail);};
+window.snClaims=function(done){if(!ok())return;var box=$('snList');box.textContent='جاري التحميل...';
+async function api(b){var c=(await D.ref('settings/autoTopupApi').once('value')).val()||{},u=firebase.auth().currentUser;if(!u)throw new Error('سجّل الدخول إلى محفظتك أولاً.');
+ var r=await fetch(c.workerUrl,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify(b)});var d=await r.json();if(!d.status)throw new Error(d.message||'تعذر الاتصال');return d;}
+ api({action:'santa_admin',done:done}).then(function(d){box.textContent=d.rows.length?'':'لا توجد طلبات معلقة';d.rows.forEach(function(r){var c=JSON.parse(r.prize),p=document.createElement('p'),b=document.createElement('button');
+  p.textContent=c.name+' — ID: '+(c.playerId||'-')+' — '+r.state+' — طلب '+r.ref+' — مستخدم '+r.uid+' ';b.type='button';b.className='action-btn';b.textContent='تم التسليم';b.onclick=function(){snClaims(r.ref);};p.appendChild(b);box.appendChild(p);});},fail);};
+})();
+</script>
+<!-- MZ-SANTA ADMIN END -->
 </body>
 </html>
