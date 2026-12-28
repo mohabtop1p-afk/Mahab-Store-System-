@@ -5382,11 +5382,13 @@ window.snSave=function(){if(!ok())return;var o={};
  $('snPrizes').value.split('\n').forEach(function(l){var a=l.split('|').map(function(x){return x.trim();});if(!a[0]||!(Number(a[2])>0))return;var id=a[0].replace(/[.#$\[\]\/]/g,'_');
   o[id]={id:id,name:a[0],type:a[1]||'other',weight:Number(a[2]),stock:a[3]?Number(a[3]):null,extra:a[4]||'',value:parseInt((a[0].match(/(\d+)\s*%/)||[])[1]||0,10)};});
  ref.child('prizes').set(o).then(function(){alert('تم حفظ الجوائز');},fail);};
-window.snClaims=function(done){if(!ok())return;var box=$('snList');box.textContent='جاري التحميل...';
-async function api(b){var c=(await D.ref('settings/autoTopupApi').once('value')).val()||{},u=firebase.auth().currentUser;if(!u)throw new Error('سجّل الدخول إلى محفظتك أولاً.');
- var r=await fetch(c.workerUrl,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify(b)});var d=await r.json();if(!d.status)throw new Error(d.message||'تعذر الاتصال');return d;}
- api({action:'santa_admin',done:done}).then(function(d){box.textContent=d.rows.length?'':'لا توجد طلبات معلقة';d.rows.forEach(function(r){var c=JSON.parse(r.prize),p=document.createElement('p'),b=document.createElement('button');
-  p.textContent=c.name+' — ID: '+(c.playerId||'-')+' — '+r.state+' — طلب '+r.ref+' — مستخدم '+r.uid+' ';b.type='button';b.className='action-btn';b.textContent='تم التسليم';b.onclick=function(){snClaims(r.ref);};p.appendChild(b);box.appendChild(p);});},fail);};
+window.snClaims=function(){if(!ok())return;var box=$('snList');box.textContent='جاري التحميل...';
+ D.ref('wallet_users').once('value').then(function(s){box.textContent='';var us=s.val()||{};
+  Object.keys(us).forEach(function(uid){var cl=(us[uid].santa||{}).claims||{};Object.keys(cl).forEach(function(k){var c=cl[k],p=document.createElement('p');
+   p.textContent=(us[uid].username||us[uid].displayName||uid)+' — '+c.name+' — '+c.state+' — طلب '+k+' ';
+   if(c.state==='review'){var b=document.createElement('button');b.type='button';b.className='action-btn';b.textContent='تم التسليم';b.onclick=function(){D.ref('wallet_users/'+uid+'/santa/claims/'+k+'/state').set('done').then(function(){b.remove();},fail);};p.appendChild(b);}
+   box.appendChild(p);});});
+  if(!box.firstChild)box.textContent='لا توجد جوائز بعد';},fail);};
 })();
 </script>
 <!-- MZ-SANTA ADMIN END -->
