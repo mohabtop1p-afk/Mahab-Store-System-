@@ -5429,5 +5429,17 @@ window.mzOfferOpen=function(gid,oid){
 };
 })();
 </script>
+<script id="mz-friday-admin">
+(function(){
+var list=document.getElementById('gamesList');if(!list)return;
+var label=document.createElement('label');label.style.cssText='display:flex;gap:8px;align-items:center;margin-bottom:12px';
+label.innerHTML='<input type="checkbox" style="width:auto;margin:0"> <span>معاينة «جمعة مباركة» في الموقع (هتظهر لكل الزوار لحد ما تقفلها)</span>';
+list.parentNode.insertBefore(label,list);
+var box=label.firstElementChild,ref=db.ref('settings/fridayPreview');
+auth_wait();
+function auth_wait(){firebase.auth().onAuthStateChanged(function(u){if(u)ref.on('value',function(s){box.checked=s.val()===true},function(){})})}
+box.onchange=function(){ref.set(box.checked).catch(function(e){box.checked=!box.checked;alert('تعذر الحفظ: '+e.message)})};
+})();
+</script>
 </body>
 </html>
