@@ -5392,31 +5392,36 @@ function $(id){return document.getElementById(id)}
 window.mzOfferOpen=function(gid,oid){
  var g=globalGames[gid];if(!g)return;var all=g.offers||{},o=all[oid]||{},rows=[];
  [['شحن ID',g.id_prices],['شحن أكونت',g.account_prices]].concat(Object.values(g.custom_methods||{}).map(function(m){return [m.name,m.prices]})).forEach(function(m){String(m[1]||'').split(/\r?\n/).forEach(function(line){var i=line.indexOf('=');if(i<1)return;var n=line.slice(i+1).split('|')[0].replace(/,/g,'').match(/\d+(\.\d+)?/);rows.push({m:m[0],name:line.slice(0,i).trim(),p:n?Number(n[0]):0})})});
- var picked=(o.items||[]).slice();
+ var picked=(o.items||[]).map(function(t){return typeof t==='string'?{name:t,qty:1}:t});
+ rows.forEach(function(r){var at=picked.findIndex(function(t){return t.name===r.name});r.qty=at>-1?picked.splice(at,1)[0].qty||1:0;r.icon=(g.package_icons&&g.package_icons[r.name])||g.price_icon||g.img||''});
+ picked.forEach(function(t){rows.push({m:'إضافي',name:t.name,p:0,qty:t.qty||1,icon:t.icon||g.img||'',own:t.icon||''})});
+ function row(r,i){return '<div style="display:flex;align-items:center;gap:8px;padding:6px;border:1px solid rgba(128,128,128,.3);border-radius:12px;margin-bottom:6px"><img loading="lazy" referrerpolicy="no-referrer" src="'+e(r.icon)+'" style="width:42px;height:42px;object-fit:contain"><span style="flex:1">'+e(r.name)+'<br><small>'+e(r.m)+(r.p?' • '+r.p+' ج':'')+'</small></span><button type="button" class="btn-small" data-step="-1" data-i="'+i+'">−</button><b data-q="'+i+'">'+r.qty+'</b><button type="button" class="btn-small btn-yellow" data-step="1" data-i="'+i+'">+</button></div>'}
  box.style.display='flex';
  box.innerHTML='<b>عروض '+e(g.name)+'</b>'+Object.keys(all).map(function(k){return '<div>'+e(all[k].name)+' — '+e(all[k].price)+' ج <button type="button" class="btn-small btn-yellow" data-edit="'+e(k)+'">تعديل</button> <button type="button" class="btn-small btn-red" data-del="'+e(k)+'">حذف</button></div>'}).join('')
  +'<input id="ofName" placeholder="اسم العرض" value="'+e(o.name)+'">'
- +'<div style="max-height:220px;overflow:auto">'+rows.map(function(r,i){var at=picked.indexOf(r.name);if(at>-1)picked.splice(at,1);return '<label style="display:block"><input type="checkbox" style="width:auto" data-p="'+i+'"'+(at>-1?' checked':'')+'> '+e(r.name)+' — '+r.p+' ج ('+e(r.m)+')</label>'}).join('')+'</div>'
- +'<textarea id="ofExtra" placeholder="حاجات إضافية (كل واحدة في سطر)">'+e(picked.join('\n'))+'</textarea>'
+ +'<div id="ofRows" style="max-height:320px;overflow:auto">'+rows.map(row).join('')+'</div>'
+ +'<b>منتج إضافي</b><input id="ofXn" placeholder="اسم المنتج"><label>أيقونته <input id="ofXf" type="file" accept="image/*"></label><button type="button" class="btn-small" data-add>+ إضافة المنتج</button>'
  +'<input id="ofPrice" type="number" min="1" placeholder="سعر العرض بالمصري" value="'+e(o.price)+'">'
  +'<input id="ofOld" type="number" placeholder="السعر قبل العرض (اختياري)" value="'+e(o.oldPrice)+'">'
  +'<input id="ofMethod" placeholder="طريقة الشحن (مثلاً: شحن ID)" value="'+e(o.method||'شحن ID')+'">'
  +'<input id="ofUrl" placeholder="رابط الصورة" value="'+e(/^data:/.test(o.image||'')?'':o.image)+'"><label>أو من المعرض <input id="ofFile" type="file" accept="image/*"></label>'
  +'<input id="ofOrder" type="number" placeholder="الترتيب" value="'+e(o.order||1)+'"><label><input id="ofOn" type="checkbox" style="width:auto"'+(o.active===false?'':' checked')+'> ظاهر للعملاء</label>'
  +'<button type="button" class="btn-small btn-yellow" data-save>حفظ العرض</button><button type="button" class="btn-small" data-close>إغلاق</button>';
- function chosen(){return Array.from(box.querySelectorAll('[data-p]:checked')).map(function(c){return rows[c.dataset.p]})}
- box.onchange=function(ev){if(ev.target.dataset.p!==undefined)$('ofOld').value=chosen().reduce(function(a,r){return a+r.p},0)||''};
+ function chosen(){return rows.filter(function(r){return r.qty>0})}
+ box.onchange=null;
  box.onclick=async function(ev){var b=ev.target.closest('button');if(!b)return;var d=b.dataset;
   try{
+   if(d.step){var r=rows[d.i];r.qty=Math.max(0,Math.min(20,r.qty+Number(d.step)));box.querySelector('[data-q="'+d.i+'"]').textContent=r.qty;$('ofOld').value=chosen().reduce(function(t,r){return t+r.p*r.qty},0)||'';return}
+   if(d.add!==undefined){var xn=$('ofXn').value.trim();if(!xn)return;var xf=$('ofXf').files[0],ic=xf?await compressAndEncodeImage(xf,200):'';rows.push({m:'إضافي',name:xn,p:0,qty:1,icon:ic||g.img||'',own:ic});$('ofRows').insertAdjacentHTML('beforeend',row(rows[rows.length-1],rows.length-1));$('ofXn').value='';$('ofXf').value='';return}
    if(d.close!==undefined){box.style.display='none';return}
    if(d.edit)return mzOfferOpen(gid,d.edit);
    var ref=db.ref('games/'+gid+'/offers');
    if(d.del){if(!confirm('تحذف العرض؟'))return;await ref.child(d.del).remove();delete all[d.del];return mzOfferOpen(gid)}
    if(d.save===undefined)return;
-   var name=$('ofName').value.trim(),price=Number($('ofPrice').value);if(!name||!(price>0))return alert('اكتب اسم العرض والسعر');
+   var name=$('ofName').value.trim(),price=Number($('ofPrice').value);if(!name||!(price>0)||!chosen().length)return alert('اكتب اسم العرض والسعر واختار منتج واحد على الأقل');
    b.disabled=true;
    var f=$('ofFile').files[0],url=$('ofUrl').value.trim(),image=f?await compressAndEncodeImage(f,400):(url||(/^data:/.test(o.image||'')?o.image:''));
-   var v={name:name,price:price,oldPrice:Number($('ofOld').value)||0,method:$('ofMethod').value.trim(),image:image,order:Number($('ofOrder').value)||1,active:$('ofOn').checked,items:chosen().map(function(r){return r.name}).concat($('ofExtra').value.split('\n').map(function(s){return s.trim()}).filter(Boolean))};
+   var v={name:name,price:price,oldPrice:Number($('ofOld').value)||0,method:$('ofMethod').value.trim(),image:image,order:Number($('ofOrder').value)||1,active:$('ofOn').checked,items:chosen().map(function(r){var t={name:r.name,qty:r.qty};if(r.own)t.icon=r.own;return t})};
    var key=oid||ref.push().key;await ref.child(key).set(v);g.offers=all;all[key]=v;alert('تم حفظ العرض ✅');mzOfferOpen(gid);
   }catch(err){b.disabled=false;alert('تعذر الحفظ: '+err.message)}
  };
