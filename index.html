@@ -1635,6 +1635,7 @@ function mzPromoFill(p){p=p||{};document.getElementById('gPromoOn').checked=!!p.
                         <strong style="font-size:1.1rem;">${name}</strong>
                     </div>
                     <div class="btn-group">
+                        <button class="btn-small btn-yellow" type="button" onclick="mzOfferOpen('${g.key}')">🎁 عروض</button>
                         <button class="btn-small btn-yellow" type="button" onclick="editGame('${g.key}')"><i class="fas fa-pen"></i> تعديل</button>
                         <button class="btn-small btn-red" type="button" onclick="deleteGame('${g.key}')"><i class="fas fa-trash"></i></button>
                     </div>
@@ -5382,5 +5383,46 @@ btn.onclick=async function(){
  finally{btn.disabled=false;btn.textContent=label}
 };
 })();</script>
+<script id="mz-offers-admin">
+(function(){
+var list=document.getElementById('gamesList');if(!list)return;
+var box=document.createElement('div');box.className='admin-card';box.style.cssText='display:none;flex-direction:column;align-items:stretch;gap:10px';list.parentNode.insertBefore(box,list);
+function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
+function $(id){return document.getElementById(id)}
+window.mzOfferOpen=function(gid,oid){
+ var g=globalGames[gid];if(!g)return;var all=g.offers||{},o=all[oid]||{},rows=[];
+ [['شحن ID',g.id_prices],['شحن أكونت',g.account_prices]].concat(Object.values(g.custom_methods||{}).map(function(m){return [m.name,m.prices]})).forEach(function(m){String(m[1]||'').split(/\r?\n/).forEach(function(line){var i=line.indexOf('=');if(i<1)return;var n=line.slice(i+1).split('|')[0].replace(/,/g,'').match(/\d+(\.\d+)?/);rows.push({m:m[0],name:line.slice(0,i).trim(),p:n?Number(n[0]):0})})});
+ var picked=(o.items||[]).slice();
+ box.style.display='flex';
+ box.innerHTML='<b>عروض '+e(g.name)+'</b>'+Object.keys(all).map(function(k){return '<div>'+e(all[k].name)+' — '+e(all[k].price)+' ج <button type="button" class="btn-small btn-yellow" data-edit="'+e(k)+'">تعديل</button> <button type="button" class="btn-small btn-red" data-del="'+e(k)+'">حذف</button></div>'}).join('')
+ +'<input id="ofName" placeholder="اسم العرض" value="'+e(o.name)+'">'
+ +'<div style="max-height:220px;overflow:auto">'+rows.map(function(r,i){var at=picked.indexOf(r.name);if(at>-1)picked.splice(at,1);return '<label style="display:block"><input type="checkbox" style="width:auto" data-p="'+i+'"'+(at>-1?' checked':'')+'> '+e(r.name)+' — '+r.p+' ج ('+e(r.m)+')</label>'}).join('')+'</div>'
+ +'<textarea id="ofExtra" placeholder="حاجات إضافية (كل واحدة في سطر)">'+e(picked.join('\n'))+'</textarea>'
+ +'<input id="ofPrice" type="number" min="1" placeholder="سعر العرض بالمصري" value="'+e(o.price)+'">'
+ +'<input id="ofOld" type="number" placeholder="السعر قبل العرض (اختياري)" value="'+e(o.oldPrice)+'">'
+ +'<input id="ofMethod" placeholder="طريقة الشحن (مثلاً: شحن ID)" value="'+e(o.method||'شحن ID')+'">'
+ +'<input id="ofUrl" placeholder="رابط الصورة" value="'+e(/^data:/.test(o.image||'')?'':o.image)+'"><label>أو من المعرض <input id="ofFile" type="file" accept="image/*"></label>'
+ +'<input id="ofOrder" type="number" placeholder="الترتيب" value="'+e(o.order||1)+'"><label><input id="ofOn" type="checkbox" style="width:auto"'+(o.active===false?'':' checked')+'> ظاهر للعملاء</label>'
+ +'<button type="button" class="btn-small btn-yellow" data-save>حفظ العرض</button><button type="button" class="btn-small" data-close>إغلاق</button>';
+ function chosen(){return Array.from(box.querySelectorAll('[data-p]:checked')).map(function(c){return rows[c.dataset.p]})}
+ box.onchange=function(ev){if(ev.target.dataset.p!==undefined)$('ofOld').value=chosen().reduce(function(a,r){return a+r.p},0)||''};
+ box.onclick=async function(ev){var b=ev.target.closest('button');if(!b)return;var d=b.dataset;
+  try{
+   if(d.close!==undefined){box.style.display='none';return}
+   if(d.edit)return mzOfferOpen(gid,d.edit);
+   var ref=db.ref('games/'+gid+'/offers');
+   if(d.del){if(!confirm('تحذف العرض؟'))return;await ref.child(d.del).remove();delete all[d.del];return mzOfferOpen(gid)}
+   if(d.save===undefined)return;
+   var name=$('ofName').value.trim(),price=Number($('ofPrice').value);if(!name||!(price>0))return alert('اكتب اسم العرض والسعر');
+   b.disabled=true;
+   var f=$('ofFile').files[0],url=$('ofUrl').value.trim(),image=f?await compressAndEncodeImage(f,400):(url||(/^data:/.test(o.image||'')?o.image:''));
+   var v={name:name,price:price,oldPrice:Number($('ofOld').value)||0,method:$('ofMethod').value.trim(),image:image,order:Number($('ofOrder').value)||1,active:$('ofOn').checked,items:chosen().map(function(r){return r.name}).concat($('ofExtra').value.split('\n').map(function(s){return s.trim()}).filter(Boolean))};
+   var key=oid||ref.push().key;await ref.child(key).set(v);g.offers=all;all[key]=v;alert('تم حفظ العرض ✅');mzOfferOpen(gid);
+  }catch(err){b.disabled=false;alert('تعذر الحفظ: '+err.message)}
+ };
+ box.scrollIntoView({behavior:'smooth'});
+};
+})();
+</script>
 </body>
 </html>
