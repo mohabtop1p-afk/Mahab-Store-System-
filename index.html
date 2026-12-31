@@ -5431,14 +5431,13 @@ window.mzOfferOpen=function(gid,oid){
 </script>
 <script id="mz-friday-admin">
 (function(){
-var list=document.getElementById('gamesList');if(!list)return;
-var label=document.createElement('label');label.style.cssText='display:flex;gap:8px;align-items:center;margin-bottom:12px';
-label.innerHTML='<input type="checkbox" style="width:auto;margin:0"> <span>معاينة «جمعة مباركة» في الموقع (هتظهر لكل الزوار لحد ما تقفلها)</span>';
-list.parentNode.insertBefore(label,list);
-var box=label.firstElementChild,ref=db.ref('settings/fridayPreview');
-auth_wait();
-function auth_wait(){firebase.auth().onAuthStateChanged(function(u){if(u)ref.on('value',function(s){box.checked=s.val()===true},function(){})})}
-box.onchange=function(){ref.set(box.checked).catch(function(e){box.checked=!box.checked;alert('تعذر الحفظ: '+e.message)})};
+var tab=document.getElementById('tab-general');if(!tab)return;
+var sec=document.createElement('div');sec.className='form-section';sec.style.borderTop='4px solid #fbbf24';
+sec.innerHTML='<h3>🕌 إشعار «جمعة مباركة»</h3><p>بيظهر لوحده كل يوم جمعة. فعّل المعاينة علشان تشوفه في أي يوم (هيظهر لكل الزوار لحد ما تقفلها).</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;margin:0"> <span>تشغيل المعاينة</span></label><small></small>';
+var h=tab.querySelector('h2');tab.insertBefore(sec,h?h.nextSibling:tab.firstChild);
+var box=sec.querySelector('input'),msg=sec.querySelector('small'),ref=db.ref('settings/fridayPreview');
+firebase.auth().onAuthStateChanged(function(u){if(u)ref.on('value',function(s){box.checked=s.val()===true},function(){})});
+box.onchange=function(){msg.textContent='جاري الحفظ…';ref.set(box.checked).then(function(){msg.textContent=box.checked?'اتحفظ ✅ المعاينة شغالة، افتح الموقع':'اتحفظ ✅ هيظهر يوم الجمعة بس'}).catch(function(e){box.checked=!box.checked;msg.textContent='تعذر الحفظ: '+e.message})};
 })();
 </script>
 </body>
